@@ -18,6 +18,7 @@ model Application {
   location   String?
   salary     String?
   jobUrl     String?
+  resumeVersion String?
   notes      String?
 
   createdAt  DateTime @default(now())

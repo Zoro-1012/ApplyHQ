@@ -16,3 +16,30 @@ export const dashboardStats = [
   { label: "Offers", value: "2", change: "+100%", description: "vs. last month", tone: "emerald" },
   { label: "Rejections", value: "8", change: "-11.1%", description: "vs. last month", tone: "rose" },
 ] as const
+
+export const applicationVolume = [18, 24, 20, 29, 35, 32, 42, 49, 44, 56, 63, 72]
+
+export const platformDistribution = [
+  { name: "LinkedIn", value: 38, color: "bg-blue-500" },
+  { name: "Company sites", value: 29, color: "bg-violet-500" },
+  { name: "Referrals", value: 21, color: "bg-emerald-500" },
+  { name: "Other", value: 12, color: "bg-amber-400" },
+]
+
+export const upcomingDeadlines = [
+  { company: "Linear", title: "Complete take-home assignment", date: "Today", time: "6:00 PM", accent: "bg-violet-500", logo: "◒" },
+  { company: "Vercel", title: "Frontend system design interview", date: "Tomorrow", time: "10:30 AM", accent: "bg-zinc-900", logo: "▲" },
+  { company: "Figma", title: "Send follow-up note", date: "Jul 21", time: "9:00 AM", accent: "bg-rose-500", logo: "F" },
+]
+
+export const interviewTimeline = [
+  { company: "Vercel", title: "Frontend system design", date: "Tomorrow", time: "10:30 AM", type: "Interview", color: "bg-violet-500" },
+  { company: "Linear", title: "Technical assessment review", date: "Jul 20", time: "2:00 PM", type: "Review", color: "bg-blue-500" },
+  { company: "Figma", title: "Recruiter screen", date: "Jul 23", time: "11:00 AM", type: "Interview", color: "bg-rose-500" },
+]
+
+export const activityFeed = [
+  { title: "Interview scheduled", detail: "Vercel · Frontend system design", time: "32 min ago", icon: "calendar", tone: "bg-violet-100 text-violet-600" },
+  { title: "Application moved to OA", detail: "Linear · Product Engineer", time: "2 hours ago", icon: "spark", tone: "bg-amber-100 text-amber-600" },
+  { title: "Application submitted", detail: "Notion · Software Engineer", time: "Yesterday", icon: "send", tone: "bg-blue-100 text-blue-600" },
+] as const

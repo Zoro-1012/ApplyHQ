@@ -1,0 +1,3 @@
+export default function ApplicationsLoading() {
+  return <div className="mx-auto max-w-7xl animate-pulse"><div className="mb-8 space-y-3"><div className="h-4 w-28 rounded bg-zinc-200 dark:bg-white/10" /><div className="h-9 w-52 rounded bg-zinc-200 dark:bg-white/10" /><div className="h-4 w-96 max-w-full rounded bg-zinc-200 dark:bg-white/10" /></div><div className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-zinc-900/6 dark:bg-zinc-900 dark:ring-white/8"><div className="h-17 border-b border-zinc-100 dark:border-white/8" />{Array.from({ length: 6 }, (_, index) => <div key={index} className="h-15 border-b border-zinc-100 dark:border-white/8" />)}</div></div>
+}
