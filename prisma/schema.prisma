@@ -1,0 +1,25 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Application {
+  id         String   @id @default(cuid())
+  company    String
+  role       String
+  platform   String
+  status     String
+  appliedAt  DateTime
+  deadline   DateTime?
+  location   String?
+  salary     String?
+  jobUrl     String?
+  notes      String?
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
