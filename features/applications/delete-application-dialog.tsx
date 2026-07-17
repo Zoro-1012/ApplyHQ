@@ -10,13 +10,14 @@ import { deleteApplication } from "@/app/applications/actions"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 
-export function DeleteApplicationDialog({ application }: { application: Application }) {
+export function DeleteApplicationDialog({ application, onOptimisticDelete }: { application: Application; onOptimisticDelete: (application: Application) => void }) {
   const [open, setOpen] = useState(false)
   const [isPending, startTransition] = useTransition()
   const router = useRouter()
   const remove = () => startTransition(async () => {
+    onOptimisticDelete(application)
     const result = await deleteApplication(application.id)
-    if (result.error) { toast.error(result.error); return }
+    if (result.error) { toast.error(result.error); router.refresh(); return }
     toast.success(`${application.company} was deleted`)
     setOpen(false)
     router.refresh()

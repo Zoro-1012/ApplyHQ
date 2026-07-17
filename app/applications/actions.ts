@@ -1,10 +1,11 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import type { Application } from "@prisma/client"
 import { applicationSchema, type ApplicationFormValues } from "@/lib/application-schema"
 import { prisma } from "@/lib/prisma"
 
-type ActionResult = { error?: string }
+export type ApplicationActionResult = { application?: Application; error?: string }
 
 function databaseValues(values: ApplicationFormValues) {
   return {
@@ -28,33 +29,33 @@ function validate(values: ApplicationFormValues) {
   return { data: parsed.data }
 }
 
-export async function createApplication(values: ApplicationFormValues): Promise<ActionResult> {
+export async function createApplication(values: ApplicationFormValues): Promise<ApplicationActionResult> {
   const result = validate(values)
   if ("error" in result) return result
   try {
-    await prisma.application.create({ data: databaseValues(result.data) })
+    const application = await prisma.application.create({ data: databaseValues(result.data) })
     revalidatePath("/")
     revalidatePath("/applications")
-    return {}
+    return { application }
   } catch {
     return { error: "We couldn’t create this application. Please try again." }
   }
 }
 
-export async function updateApplication(id: string, values: ApplicationFormValues): Promise<ActionResult> {
+export async function updateApplication(id: string, values: ApplicationFormValues): Promise<ApplicationActionResult> {
   const result = validate(values)
   if ("error" in result) return result
   try {
-    await prisma.application.update({ where: { id }, data: databaseValues(result.data) })
+    const application = await prisma.application.update({ where: { id }, data: databaseValues(result.data) })
     revalidatePath("/")
     revalidatePath("/applications")
-    return {}
+    return { application }
   } catch {
     return { error: "We couldn’t update this application. Please try again." }
   }
 }
 
-export async function deleteApplication(id: string): Promise<ActionResult> {
+export async function deleteApplication(id: string): Promise<ApplicationActionResult> {
   try {
     await prisma.application.delete({ where: { id } })
     revalidatePath("/")
@@ -62,5 +63,18 @@ export async function deleteApplication(id: string): Promise<ActionResult> {
     return {}
   } catch {
     return { error: "We couldn’t delete this application. Please try again." }
+  }
+}
+
+export async function duplicateApplication(id: string): Promise<ApplicationActionResult> {
+  try {
+    const source = await prisma.application.findUnique({ where: { id } })
+    if (!source) return { error: "This application no longer exists." }
+    const application = await prisma.application.create({ data: { company: source.company, role: source.role, platform: source.platform, status: "Applied", appliedAt: new Date(), deadline: source.deadline, location: source.location, salary: source.salary, jobUrl: source.jobUrl, resumeVersion: source.resumeVersion, notes: source.notes } })
+    revalidatePath("/")
+    revalidatePath("/applications")
+    return { application }
+  } catch {
+    return { error: "We couldn’t duplicate this application. Please try again." }
   }
 }
