@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache"
 import type { Application } from "@prisma/client"
+import { auth } from "@/auth"
 import { applicationSchema, type ApplicationFormValues } from "@/lib/application-schema"
 import { prisma } from "@/lib/prisma"
 
@@ -29,11 +30,21 @@ function validate(values: ApplicationFormValues) {
   return { data: parsed.data }
 }
 
+async function requireAuthenticatedUser() {
+  const session = await auth()
+  if (!session?.user?.id) {
+    return { error: "You must be signed in to continue." }
+  }
+  return { userId: session.user.id }
+}
+
 export async function createApplication(values: ApplicationFormValues): Promise<ApplicationActionResult> {
+  const authUser = await requireAuthenticatedUser()
+  if ("error" in authUser) return authUser
   const result = validate(values)
   if ("error" in result) return result
   try {
-    const application = await prisma.application.create({ data: databaseValues(result.data) })
+    const application = await prisma.application.create({ data: { ...databaseValues(result.data), userId: authUser.userId } })
     revalidatePath("/")
     revalidatePath("/applications")
     return { application }
@@ -43,10 +54,12 @@ export async function createApplication(values: ApplicationFormValues): Promise<
 }
 
 export async function updateApplication(id: string, values: ApplicationFormValues): Promise<ApplicationActionResult> {
+  const authUser = await requireAuthenticatedUser()
+  if ("error" in authUser) return authUser
   const result = validate(values)
   if ("error" in result) return result
   try {
-    const application = await prisma.application.update({ where: { id }, data: databaseValues(result.data) })
+    const application = await prisma.application.update({ where: { id, userId: authUser.userId }, data: databaseValues(result.data) })
     revalidatePath("/")
     revalidatePath("/applications")
     return { application }
@@ -56,8 +69,10 @@ export async function updateApplication(id: string, values: ApplicationFormValue
 }
 
 export async function deleteApplication(id: string): Promise<ApplicationActionResult> {
+  const authUser = await requireAuthenticatedUser()
+  if ("error" in authUser) return authUser
   try {
-    await prisma.application.delete({ where: { id } })
+    await prisma.application.delete({ where: { id, userId: authUser.userId } })
     revalidatePath("/")
     revalidatePath("/applications")
     return {}
@@ -67,10 +82,12 @@ export async function deleteApplication(id: string): Promise<ApplicationActionRe
 }
 
 export async function duplicateApplication(id: string): Promise<ApplicationActionResult> {
+  const authUser = await requireAuthenticatedUser()
+  if ("error" in authUser) return authUser
   try {
-    const source = await prisma.application.findUnique({ where: { id } })
+    const source = await prisma.application.findFirst({ where: { id, userId: authUser.userId } })
     if (!source) return { error: "This application no longer exists." }
-    const application = await prisma.application.create({ data: { company: source.company, role: source.role, platform: source.platform, status: "Applied", appliedAt: new Date(), deadline: source.deadline, location: source.location, salary: source.salary, jobUrl: source.jobUrl, resumeVersion: source.resumeVersion, notes: source.notes } })
+    const application = await prisma.application.create({ data: { userId: authUser.userId, company: source.company, role: source.role, platform: source.platform, status: "Applied", appliedAt: new Date(), deadline: source.deadline, location: source.location, salary: source.salary, jobUrl: source.jobUrl, resumeVersion: source.resumeVersion, notes: source.notes } })
     revalidatePath("/")
     revalidatePath("/applications")
     return { application }

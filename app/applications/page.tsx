@@ -1,9 +1,14 @@
 import { ApplicationsClient } from "@/features/applications/applications-client"
+import { requireUser } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 
 export const dynamic = "force-dynamic"
 
 export default async function ApplicationsPage() {
-  const applications = await prisma.application.findMany({ orderBy: { appliedAt: "desc" } })
+  const session = await requireUser()
+  const applications = await prisma.application.findMany({
+    where: { userId: session.user.id },
+    orderBy: { appliedAt: "desc" },
+  })
   return <div className="mx-auto max-w-7xl"><div className="mb-8"><p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">Job search pipeline</p><h1 className="text-3xl font-semibold tracking-[-0.035em]">Applications</h1><p className="mt-2 text-[15px] text-zinc-500 dark:text-zinc-400">Manage every opportunity, deadline, and detail in one place.</p></div><ApplicationsClient applications={applications} /></div>
 }

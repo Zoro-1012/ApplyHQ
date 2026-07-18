@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils"
 const navigation = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/", active: true },
   { label: "Applications", icon: FileText, href: "/applications" },
+  { label: "Settings", icon: Settings, href: "/settings" },
   { label: "Analytics", icon: BarChart3, href: "#analytics" },
   { label: "Calendar", icon: CalendarDays, href: "#calendar" },
   { label: "Resume", icon: FileText, href: "#resume" },

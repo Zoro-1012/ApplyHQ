@@ -1,0 +1,88 @@
+import { google } from "googleapis"
+import type { GmailEmail, GmailAccountTokens } from "./types"
+
+type GmailPayloadPart = {
+  mimeType?: string | null
+  body?: { data?: string | null } | null
+  parts?: GmailPayloadPart[] | null
+}
+
+type GmailPayload = {
+  mimeType?: string | null
+  body?: { data?: string | null } | null
+  parts?: GmailPayloadPart[] | null
+}
+
+function buildGmailClient(tokens: GmailAccountTokens) {
+  const authClient = new google.auth.OAuth2(
+    process.env.AUTH_GOOGLE_ID,
+    process.env.AUTH_GOOGLE_SECRET,
+  )
+  authClient.setCredentials({
+    access_token: tokens.accessToken,
+    refresh_token: tokens.refreshToken ?? undefined,
+    expiry_date: tokens.expiresAt ?? undefined,
+  })
+
+  return google.gmail({ version: "v1", auth: authClient })
+}
+
+function getHeader(headers: Array<{ name?: string | null; value?: string | null }>, key: string) {
+  return headers.find((header) => header.name?.toLowerCase() === key.toLowerCase())?.value ?? ""
+}
+
+function parseMessageBody(payload: GmailPayload | undefined): string {
+  if (!payload) return ""
+  if (payload.mimeType === "text/plain" && payload.body?.data) {
+    return decodeBase64Url(payload.body.data)
+  }
+
+  if (payload.parts) {
+    for (const part of payload.parts) {
+      const body = parseMessageBody(part)
+      if (body) return body
+    }
+  }
+
+  return ""
+}
+
+function decodeBase64Url(value: string) {
+  return Buffer.from(value.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")
+}
+
+export async function fetchGmailMessages(tokens: GmailAccountTokens): Promise<GmailEmail[]> {
+  const gmail = buildGmailClient(tokens)
+  const response = await gmail.users.messages.list({
+    userId: "me",
+    maxResults: 100,
+    q: "-in:spam -in:trash",
+  })
+
+  const messages = response.data.messages ?? []
+  const items = await Promise.all(
+    messages.map(async (message) => {
+      const messageResponse = await gmail.users.messages.get({
+        userId: "me",
+        id: message.id!,
+        format: "full",
+      })
+      const msg = messageResponse.data
+      const headers = msg.payload?.headers ?? []
+      const subject = getHeader(headers, "Subject")
+      const from = getHeader(headers, "From")
+      const date = getHeader(headers, "Date") || (msg.internalDate ? new Date(Number(msg.internalDate)).toISOString() : "")
+      return {
+        id: msg.id ?? "",
+        threadId: msg.threadId ?? "",
+        subject,
+        sender: from,
+        date,
+        snippet: msg.snippet ?? "",
+        body: parseMessageBody(msg.payload),
+      }
+    }),
+  )
+
+  return items
+}

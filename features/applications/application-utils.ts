@@ -13,5 +13,5 @@ export function applicationToValues(application?: Application): ApplicationFormV
 
 export function optimisticApplication(values: ApplicationFormValues, id: string, existing?: Application): Application {
   const now = new Date()
-  return { id, company: values.company, role: values.role, platform: values.platform, status: values.status, appliedAt: new Date(`${values.appliedAt}T12:00:00`), deadline: values.deadline ? new Date(`${values.deadline}T12:00:00`) : null, location: values.location || null, salary: values.salary || null, jobUrl: values.jobUrl || null, resumeVersion: values.resumeVersion || null, notes: values.notes || null, createdAt: existing?.createdAt ?? now, updatedAt: now }
+  return { id, userId: existing?.userId ?? "", company: values.company, role: values.role, platform: values.platform, status: values.status, appliedAt: new Date(`${values.appliedAt}T12:00:00`), deadline: values.deadline ? new Date(`${values.deadline}T12:00:00`) : null, location: values.location || null, salary: values.salary || null, jobUrl: values.jobUrl || null, resumeVersion: values.resumeVersion || null, notes: values.notes || null, createdAt: existing?.createdAt ?? now, updatedAt: now }
 }
