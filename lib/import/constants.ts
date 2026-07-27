@@ -9,6 +9,9 @@ export const PARSER_CONFIDENCE_THRESHOLD = 0.7
 export const PARSER_RETRY_ATTEMPTS = 2
 export const PARSER_FALLBACK_CONFIDENCE = 0.72
 
+/** How many emails may be parsed at once. Keeps the Gemini free tier happy. */
+export const PARSER_CONCURRENCY = 5
+
 export const PARSER_NON_JOB_SIGNALS = [
   "otp",
   "one time password",

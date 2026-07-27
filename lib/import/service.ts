@@ -2,8 +2,35 @@ import { prisma } from "@/lib/prisma"
 import { fetchGmailMessages } from "@/lib/integrations/gmail/service"
 import type { GmailAccountTokens } from "@/lib/integrations/gmail/types"
 import { parseWithGemini } from "./ai/gemini"
-import { IMPORT_STATUS } from "./constants"
+import { IMPORT_STATUS, PARSER_CONCURRENCY } from "./constants"
+import { isoDateToDate } from "./dates"
 import type { EmailMessage, ImportResult, ParsedApplication } from "./types"
+
+/**
+ * Runs `worker` over `items` at most `limit` at a time.
+ *
+ * A hundred emails used to fan out into up to two hundred simultaneous Gemini
+ * calls, which reliably drew rate limits on a free key.
+ */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let cursor = 0
+
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const index = cursor++
+      if (index >= items.length) return
+      results[index] = await worker(items[index])
+    }
+  })
+
+  await Promise.all(runners)
+  return results
+}
 
 export class ImportService {
   async getImportPreview(userId: string): Promise<ImportResult> {
@@ -50,8 +77,10 @@ export class ImportService {
         role: application.role,
         platform: application.platform,
         status: application.status,
-        appliedAt: application.appliedDate ? new Date(`${application.appliedDate}T12:00:00`) : new Date(),
-        deadline: application.deadline ? new Date(`${application.deadline}T12:00:00`) : null,
+        // isoDateToDate returns null rather than an Invalid Date, so a bad value
+        // from the model can no longer fail the whole createMany.
+        appliedAt: isoDateToDate(application.appliedDate) ?? new Date(),
+        deadline: isoDateToDate(application.deadline),
         location: application.location ?? null,
         salary: application.salary ?? null,
         jobUrl: application.jobUrl ?? null,
@@ -76,7 +105,7 @@ export class ImportService {
       body: message.body,
     }))
 
-    const parsed = await Promise.all(emails.map((email) => parseWithGemini(email)))
+    const parsed = await mapWithConcurrency(emails, PARSER_CONCURRENCY, (email) => parseWithGemini(email))
     return parsed.filter((item): item is ParsedApplication => Boolean(item))
   }
 

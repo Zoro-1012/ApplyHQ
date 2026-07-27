@@ -1,5 +1,6 @@
 import type { EmailMessage, ParsedApplication, ParserResponse, ProviderSource } from "../types"
 import { PARSER_CONFIDENCE_THRESHOLD, PARSER_FALLBACK_CONFIDENCE, PARSER_NON_JOB_SIGNALS } from "../constants"
+import { emailDateToIso, findLabelledDate, normalizeToIsoDate } from "../dates"
 
 const providerLabels: Record<string, ProviderSource> = {
   gmail: "Gmail",
@@ -74,40 +75,58 @@ function inferPlatform(text: string): string {
   return "Company site"
 }
 
-function inferDate(text: string): string | undefined {
-  const patterns = [
-    /\b(\d{4}-\d{2}-\d{2})\b/,
-    /\b(\d{4}\/\d{2}\/\d{2})\b/,
-    /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2}),?\s+(\d{4})\b/i,
-  ]
+/**
+ * Phrases that introduce each kind of date.
+ *
+ * These exist so the three date fields resolve independently. They used to
+ * share a single "first date anywhere in the email" search, which meant an
+ * application's applied date, deadline and interview date always came out
+ * identical — and every imported row carried a deadline it never had.
+ */
+const APPLIED_DATE_KEYWORDS = [
+  "applied on",
+  "applied",
+  "application received on",
+  "application was received",
+  "submitted on",
+  "date of application",
+  "you applied",
+]
 
-  for (const pattern of patterns) {
-    const match = text.match(pattern)
-    if (match?.[1]) {
-      return match[1]
-    }
-    if (match?.[2] && match?.[3]) {
-      const month = match[1].slice(0, 3).toLowerCase()
-      const monthMap: Record<string, string> = {
-        jan: "01",
-        feb: "02",
-        mar: "03",
-        apr: "04",
-        may: "05",
-        jun: "06",
-        jul: "07",
-        aug: "08",
-        sep: "09",
-        oct: "10",
-        nov: "11",
-        dec: "12",
-      }
-      return `${match[3]}-${monthMap[month] ?? "01"}-${String(match[2]).padStart(2, "0")}`
-    }
-  }
+const DEADLINE_KEYWORDS = [
+  "deadline",
+  "due by",
+  "due on",
+  "due date",
+  "apply by",
+  "submit by",
+  "complete by",
+  "completed by",
+  "respond by",
+  "reply by",
+  "expires on",
+  "expires",
+  "last date",
+  "closing date",
+  "closes on",
+  "valid until",
+  "valid till",
+  "no later than",
+]
 
-  return undefined
-}
+const INTERVIEW_DATE_KEYWORDS = [
+  "interview is scheduled",
+  "interview will be",
+  "interview on",
+  "interview date",
+  "scheduled for",
+  "scheduled on",
+  "phone screen",
+  "video interview",
+  "onsite",
+  "meeting on",
+  "call on",
+]
 
 function inferUrl(text: string): string | undefined {
   const match = text.match(/https?:\/\/[^\s]+/i)
@@ -351,19 +370,30 @@ function buildCandidate(email: EmailMessage, payload: GeminiParseResponse): Pars
     return null
   }
 
+  const text = `${email.subject}\n${email.snippet}\n${email.body}`
+
   const company = sanitizeString(payload.company)
   const role = sanitizeString(payload.role)
   const confidence = typeof payload.confidence === "number" ? payload.confidence : 0
-  const platform = sanitizeString(payload.platform) ?? inferPlatform(`${email.subject}\n${email.snippet}\n${email.body}`)
+  const platform = sanitizeString(payload.platform) ?? inferPlatform(text)
   const status = sanitizeString(payload.status) ?? classifyStatus(classification)
-  const appliedDate = sanitizeString(payload.appliedDate) ?? inferDate(`${email.subject}\n${email.snippet}\n${email.body}`)
-  const deadline = sanitizeString(payload.deadline) ?? inferDate(`${email.subject}\n${email.snippet}\n${email.body}`)
-  const interviewDate = sanitizeString(payload.interviewDate) ?? inferDate(`${email.subject}\n${email.snippet}\n${email.body}`)
+
+  // Each date resolves from its own context, then falls back to the send date
+  // for "applied" only. A missing deadline stays missing rather than borrowing
+  // whatever date happened to appear first.
+  const appliedDate =
+    normalizeToIsoDate(payload.appliedDate) ??
+    findLabelledDate(text, APPLIED_DATE_KEYWORDS) ??
+    emailDateToIso(email.date)
+  const deadline = normalizeToIsoDate(payload.deadline) ?? findLabelledDate(text, DEADLINE_KEYWORDS)
+  const interviewDate =
+    normalizeToIsoDate(payload.interviewDate) ?? findLabelledDate(text, INTERVIEW_DATE_KEYWORDS)
+
   const location = sanitizeString(payload.location)
   const salary = sanitizeString(payload.salary)
-  const recruiterEmail = sanitizeString(payload.recruiterEmail) ?? inferRecruiterEmail(`${email.subject}\n${email.snippet}\n${email.body}`)
+  const recruiterEmail = sanitizeString(payload.recruiterEmail) ?? inferRecruiterEmail(text)
   const recruiterName = sanitizeString(payload.recruiterName) ?? inferRecruiterName(email.from)
-  const jobUrl = sanitizeString(payload.jobUrl) ?? inferUrl(`${email.subject}\n${email.snippet}\n${email.body}`)
+  const jobUrl = sanitizeString(payload.jobUrl) ?? inferUrl(text)
   const notes = sanitizeString(payload.notes) ?? `${classification} parsed from email.`
 
   if (!company || !role || !isMeaningfulRole(role) || confidence < MIN_CONFIDENCE) {
@@ -430,9 +460,9 @@ function buildHeuristicCandidate(email: EmailMessage): ParsedApplication | null 
     status: classifyStatus(classification[1] as ParsedClassification),
     location: undefined,
     salary: undefined,
-    appliedDate: inferDate(text),
-    interviewDate: inferDate(text),
-    deadline: inferDate(text),
+    appliedDate: findLabelledDate(text, APPLIED_DATE_KEYWORDS) ?? emailDateToIso(email.date),
+    interviewDate: findLabelledDate(text, INTERVIEW_DATE_KEYWORDS),
+    deadline: findLabelledDate(text, DEADLINE_KEYWORDS),
     jobUrl: inferUrl(text),
     notes: `${classification[1]} parsed via heuristic fallback.`,
     recruiterEmail: inferRecruiterEmail(text),

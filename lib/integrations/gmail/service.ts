@@ -31,16 +31,57 @@ function getHeader(headers: Array<{ name?: string | null; value?: string | null 
   return headers.find((header) => header.name?.toLowerCase() === key.toLowerCase())?.value ?? ""
 }
 
+/**
+ * Strips an HTML email down to readable text.
+ *
+ * Recruiting mail is overwhelmingly HTML-only, so without this the parser saw
+ * nothing but the subject line and Gmail's snippet.
+ */
+function htmlToText(html: string): string {
+  return html
+    .replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|tr|li|h[1-6]|table)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+}
+
+/**
+ * Walks the MIME tree for the message body, preferring text/plain and falling
+ * back to a flattened text/html part.
+ */
 function parseMessageBody(payload: GmailPayload | undefined): string {
   if (!payload) return ""
-  if (payload.mimeType === "text/plain" && payload.body?.data) {
+
+  const plain = findPart(payload, "text/plain")
+  if (plain) return plain
+
+  const html = findPart(payload, "text/html")
+  if (html) return htmlToText(html)
+
+  return ""
+}
+
+function findPart(payload: GmailPayload | undefined, mimeType: string): string {
+  if (!payload) return ""
+
+  if (payload.mimeType === mimeType && payload.body?.data) {
     return decodeBase64Url(payload.body.data)
   }
 
   if (payload.parts) {
     for (const part of payload.parts) {
-      const body = parseMessageBody(part)
-      if (body) return body
+      const found = findPart(part, mimeType)
+      if (found) return found
     }
   }
 
