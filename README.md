@@ -1,36 +1,75 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ApplyHQ
 
-## Getting Started
+One dashboard. Every application. No more spreadsheets.
 
-First, run the development server:
+ApplyHQ reads the mailbox you apply from, works out which messages are job
+related, and turns them into a tracked pipeline — where you applied, what stage
+you're at, which assessments are due, and which interviews are coming up.
+
+## How it works
+
+1. You sign in with Google or Microsoft.
+2. ApplyHQ reads your mail (read-only — it never sends anything).
+3. Gemini classifies each message and extracts company, role, stage and dates.
+4. Weak or ambiguous parses are discarded rather than guessed at.
+5. You review the results and save the ones you want.
+6. The dashboard tracks stages, deadlines and interviews from there.
+
+## Stack
+
+Next.js 16 (App Router) · TypeScript · Prisma · SQLite · Tailwind v4 ·
+shadcn/base-ui · Auth.js v5 · Gemini · Gmail API · Microsoft Graph
+
+## Getting started
 
 ```bash
+npm install          # also runs prisma generate
+cp .env.example .env # then fill in the values below
+npx prisma migrate deploy
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Environment
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Variable | Where it comes from |
+| --- | --- |
+| `DATABASE_URL` | `file:./dev.db` for local development |
+| `AUTH_SECRET` | `openssl rand -base64 32` |
+| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | Google Cloud Console → Credentials → OAuth client |
+| `AUTH_MICROSOFT_ID` / `AUTH_MICROSOFT_SECRET` | Azure Portal → App registrations |
+| `AUTH_MICROSOFT_TENANT_ID` | `common` unless you are targeting one tenant |
+| `GEMINI_API_KEY` | https://aistudio.google.com/apikey |
 
-## Learn More
+Google needs the Gmail API enabled and the `gmail.readonly` scope on the
+consent screen. Microsoft needs the `Mail.Read` and `offline_access` delegated
+permissions.
 
-To learn more about Next.js, take a look at the following resources:
+Without `GEMINI_API_KEY` the pipeline still runs: it falls back to the
+heuristic parser, which is more conservative and finds less.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+**Never commit `.env`.** `prisma/dev.db` is also ignored — it holds live OAuth
+tokens.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Commands
 
-## Deploy on Vercel
+```bash
+npm run dev     # development server
+npm run build   # production build
+npm test        # unit tests for the parsing, validation and reminder logic
+npm run lint    # eslint
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Layout
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+app/        route handlers and page entrypoints
+features/   UI grouped by feature
+lib/        import pipeline, integrations, schema, dashboard queries
+prisma/     schema and migrations
+tests/      unit tests
+```
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for how the import pipeline fits
+together.
