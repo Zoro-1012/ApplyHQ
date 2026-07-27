@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { importService } from "@/lib/import/service"
+import { importRequestSchema } from "@/lib/import/schema"
+import type { ParsedApplication } from "@/lib/import/types"
 
 export async function POST(req: Request) {
   const session = await auth()
@@ -8,17 +10,34 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 })
   }
 
+  let body: unknown
   try {
-    const body = await req.json()
-    const applications = body.applications
-    if (!Array.isArray(applications)) {
-      return NextResponse.json({ error: "Invalid payload" }, { status: 400 })
-    }
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON" }, { status: 400 })
+  }
 
-    const count = await importService.importApplications(session.user.id, applications)
-    return NextResponse.json({ imported: count })
-  } catch (err) {
-    console.error(err)
+  // Everything past this point is validated and coerced: dates are real
+  // calendar dates, statuses and platforms sit inside the app's enums, and
+  // free text is length-capped.
+  const parsed = importRequestSchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Invalid payload" },
+      { status: 400 },
+    )
+  }
+
+  try {
+    const imported = await importService.importApplications(
+      session.user.id,
+      parsed.data.applications as ParsedApplication[],
+    )
+    const skipped = parsed.data.applications.length - imported
+
+    return NextResponse.json({ imported, skipped })
+  } catch (error) {
+    console.error("Import failed", error)
     return NextResponse.json({ error: "Import failed" }, { status: 500 })
   }
 }
