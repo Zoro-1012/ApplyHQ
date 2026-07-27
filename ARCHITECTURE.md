@@ -8,29 +8,65 @@ knowledge of Gmail, Graph or Gemini.
 
 ## Folder structure
 
-- `app/` — route handlers and page entrypoints
-- `features/` — UI components that consume backend services
-- `lib/auth.ts` — authentication helpers
-- `lib/import/` — pipeline, parser, validation, shared types
-- `lib/integrations/gmail/` — Gmail OAuth and API access
-- `lib/integrations/outlook/` — Microsoft Graph access and token refresh
-- `lib/dashboard/` — aggregation queries behind the dashboard
-- `lib/reminders.ts` — deadline and urgency logic
-- `prisma/` — schema and migrations
-- `tests/` — unit tests
+Split by runtime, so it is obvious which code may touch the database or hold
+secrets.
+
+```
+app/                        Next.js routes only, kept thin
+src/
+  server/                   never reaches the browser
+    auth/                   NextAuth config and guards
+    config/health.ts        what is and isn't configured
+    db/                     Prisma client
+    import/                 pipeline, parser, validation, cleanup
+      ai/gemini.ts          AI parsing
+    integrations/gmail/     Gmail OAuth and API access
+    integrations/outlook/   Microsoft Graph access and token refresh
+    dashboard/              aggregation queries
+  client/                   browser components
+    components/             shared UI
+    features/               feature UI
+  shared/                   safe on both sides
+    application-schema.ts   enums and form validation
+    dates.ts                date parsing
+    reminders.ts            deadline and urgency logic
+    status-styles.ts        one status palette
+    import-types.ts         pipeline contracts
+prisma/                     schema and migrations
+tests/                      unit tests
+```
+
+Path aliases: `@server/*`, `@client/*`, `@shared/*`, and `@/*` for the root.
 
 ## Data flow
 
 1. The user signs in through OAuth.
-2. The import page asks the service for a preview.
-3. The service reads the stored account tokens for each provider.
-4. Messages are fetched from Gmail and Graph in parallel.
-5. Each message goes to the Gemini parser adapter.
-6. Parsed values are normalised onto the app's enums and validated.
-7. Already-imported emails are filtered out.
-8. The preview shows what remains; the user selects and saves.
-9. Accepted applications are persisted through Prisma.
-10. The dashboard aggregates those rows into stats, deadlines and interviews.
+2. The import page asks the service for connection state only. No mailbox is
+   read on page load.
+3. The user starts a scan.
+4. The service reads the stored account tokens for each provider.
+5. Messages are fetched from Gmail and Graph in parallel.
+6. Each message goes to the Gemini parser adapter, at most
+   `PARSER_CONCURRENCY` at a time.
+7. Parsed values are normalised onto the app's enums and validated.
+8. Already-imported emails are filtered out.
+9. The preview shows what remains, with counts of what was read, matched and
+   rejected; the user selects and saves.
+10. Accepted applications are persisted through Prisma.
+11. The dashboard aggregates those rows into stats, deadlines and interviews.
+
+## Failure states
+
+Every provider reports one of: `not-configured` (credentials missing from the
+environment), `not-connected`, `reauth-required` (the grant expired or was
+revoked — Google answers `invalid_grant`), `permission-required` (signed in
+without the mail scope), `idle` (ready to scan), `connected` (scanned), or
+`error`.
+
+These are distinguished because the remedy differs each time, and because all
+of them previously collapsed into one unhelpful message. `src/server/config/health.ts`
+reports missing credentials before a connection is even attempted, so the app
+never offers a sign-in that would fail at the provider.
 
 ## Import pipeline
 
