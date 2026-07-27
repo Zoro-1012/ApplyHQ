@@ -1,6 +1,7 @@
 import type { EmailMessage, ParsedApplication, ParserResponse, ProviderSource } from "../types"
 import { PARSER_CONFIDENCE_THRESHOLD, PARSER_FALLBACK_CONFIDENCE, PARSER_NON_JOB_SIGNALS } from "../constants"
 import { emailDateToIso, findLabelledDate, normalizeToIsoDate } from "../dates"
+import { resolvePlatform, toApplicationStatus } from "../normalize"
 
 const providerLabels: Record<string, ProviderSource> = {
   gmail: "Gmail",
@@ -375,8 +376,9 @@ function buildCandidate(email: EmailMessage, payload: GeminiParseResponse): Pars
   const company = sanitizeString(payload.company)
   const role = sanitizeString(payload.role)
   const confidence = typeof payload.confidence === "number" ? payload.confidence : 0
-  const platform = sanitizeString(payload.platform) ?? inferPlatform(text)
-  const status = sanitizeString(payload.status) ?? classifyStatus(classification)
+  // Normalised here so the import preview shows exactly what gets saved.
+  const platform = resolvePlatform(sanitizeString(payload.platform) ?? inferPlatform(text), classification)
+  const status = toApplicationStatus(sanitizeString(payload.status) ?? classifyStatus(classification))
 
   // Each date resolves from its own context, then falls back to the send date
   // for "applied" only. A missing deadline stays missing rather than borrowing
@@ -453,11 +455,13 @@ function buildHeuristicCandidate(email: EmailMessage): ParsedApplication | null 
     return null
   }
 
+  const heuristicClassification = classification[1] as ParsedClassification
+
   return {
     company,
     role,
-    platform,
-    status: classifyStatus(classification[1] as ParsedClassification),
+    platform: resolvePlatform(platform, heuristicClassification),
+    status: toApplicationStatus(classifyStatus(heuristicClassification)),
     location: undefined,
     salary: undefined,
     appliedDate: findLabelledDate(text, APPLIED_DATE_KEYWORDS) ?? emailDateToIso(email.date),

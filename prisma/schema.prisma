@@ -83,14 +83,24 @@ model Application {
   status        String
   appliedAt     DateTime
   deadline      DateTime?
+  interviewAt   DateTime?
   location      String?
   salary        String?
   jobUrl        String?
   resumeVersion String?
   notes         String?
 
+  // Provenance for imported rows. Null for anything added by hand, and SQLite
+  // allows repeated nulls in a unique index, so manual entries never collide.
+  sourceEmailId  String?
+  sourceProvider String?
+
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, sourceEmailId])
+  @@index([userId, appliedAt])
+  @@index([userId, deadline])
 }

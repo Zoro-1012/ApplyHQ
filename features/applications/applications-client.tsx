@@ -36,16 +36,22 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { applicationStatuses } from "@/lib/application-schema"
 
-const statuses = ["Applied", "OA", "Interview", "Offer", "Rejected", "Ghosted"]
+const statuses = applicationStatuses
 
 const badgeStyles: Record<string, string> = {
+  "Recruiter Outreach": "bg-[#00b8d9]/10 text-[#4fd8ef] border-[#00b8d9]/20",
   Applied: "bg-[#471eff]/10 text-[#9fa5ff] border-[#471eff]/20",
+  "Resume Viewed": "bg-[#2f80ed]/10 text-[#7fb0f5] border-[#2f80ed]/20",
   OA: "bg-[#ffb547]/10 text-[#ffb547] border-[#ffb547]/20",
   Interview: "bg-[#c50eff]/10 text-[#e099ff] border-[#c50eff]/20",
+  "HR Round": "bg-[#e879f9]/10 text-[#f0abfc] border-[#e879f9]/20",
+  "Manager Round": "bg-[#818cf8]/10 text-[#a5b4fc] border-[#818cf8]/20",
   Offer: "bg-[#00d084]/10 text-[#00d084] border-[#00d084]/20",
   Rejected: "bg-[#ff5a6a]/10 text-[#ff5a6a] border-[#ff5a6a]/20",
   Ghosted: "bg-white/[0.06] text-[#9fa5b5] border-white/[0.08]",
+  Withdrawn: "bg-[#f59e0b]/10 text-[#fbbf24] border-[#f59e0b]/20",
 }
 
 const formatDate = (date: Date) =>

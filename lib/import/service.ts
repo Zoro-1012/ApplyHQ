@@ -52,11 +52,14 @@ export class ImportService {
     }
 
     try {
-      const applications = await this.fetchAndParseApplications({
+      const parsed = await this.fetchAndParseApplications({
         accessToken: account.access_token ?? "",
         refreshToken: account.refresh_token,
         expiresAt: account.expires_at ? account.expires_at * 1_000 : null,
       })
+
+      // Hide anything already imported so the preview only ever offers new work.
+      const applications = await this.withoutDuplicates(userId, parsed)
 
       return { status: IMPORT_STATUS.connected, applications, emails: [] }
     } catch (error) {
@@ -65,13 +68,24 @@ export class ImportService {
     }
   }
 
+  /**
+   * Persists parsed applications, skipping any email already imported.
+   *
+   * Returns the number actually written, which can be lower than the number
+   * passed in when duplicates are dropped.
+   */
   async importApplications(userId: string, applications: ParsedApplication[]): Promise<number> {
     if (!applications.length) {
       return 0
     }
 
-    await prisma.application.createMany({
-      data: applications.map((application) => ({
+    const candidates = await this.withoutDuplicates(userId, applications)
+    if (!candidates.length) {
+      return 0
+    }
+
+    const result = await prisma.application.createMany({
+      data: candidates.map((application) => ({
         userId,
         company: application.company,
         role: application.role,
@@ -81,15 +95,51 @@ export class ImportService {
         // from the model can no longer fail the whole createMany.
         appliedAt: isoDateToDate(application.appliedDate) ?? new Date(),
         deadline: isoDateToDate(application.deadline),
+        interviewAt: isoDateToDate(application.interviewDate),
         location: application.location ?? null,
         salary: application.salary ?? null,
         jobUrl: application.jobUrl ?? null,
         resumeVersion: null,
         notes: this.buildNotes(application),
+        sourceEmailId: application.originalEmailId || null,
+        sourceProvider: application.source.toLowerCase(),
       })),
     })
 
-    return applications.length
+    return result.count
+  }
+
+  /**
+   * Drops applications whose source email is already in the database, and
+   * collapses repeats within the batch itself.
+   *
+   * Re-running an import used to insert every row again, so a mailbox scanned
+   * twice produced two of everything.
+   */
+  private async withoutDuplicates(
+    userId: string,
+    applications: ParsedApplication[],
+  ): Promise<ParsedApplication[]> {
+    const emailIds = applications.map((application) => application.originalEmailId).filter(Boolean)
+
+    const existing = emailIds.length
+      ? await prisma.application.findMany({
+          where: { userId, sourceEmailId: { in: emailIds } },
+          select: { sourceEmailId: true },
+        })
+      : []
+
+    const seen = new Set(existing.map((row) => row.sourceEmailId).filter((id): id is string => Boolean(id)))
+
+    return applications.filter((application) => {
+      const id = application.originalEmailId
+      // Anything without a source id is treated as unique; it cannot be
+      // matched against a previous import either way.
+      if (!id) return true
+      if (seen.has(id)) return false
+      seen.add(id)
+      return true
+    })
   }
 
   private async fetchAndParseApplications(tokens: GmailAccountTokens): Promise<ParsedApplication[]> {

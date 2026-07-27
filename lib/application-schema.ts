@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-export const applicationStatuses = ["Applied", "Resume Viewed", "OA", "Interview", "HR Round", "Manager Round", "Offer", "Rejected", "Ghosted", "Withdrawn"] as const
+export const applicationStatuses = ["Recruiter Outreach", "Applied", "Resume Viewed", "OA", "Interview", "HR Round", "Manager Round", "Offer", "Rejected", "Ghosted", "Withdrawn"] as const
 export const applicationPlatforms = ["LinkedIn", "Superset", "Internshala", "Workday", "Indeed", "Naukri", "Unstop", "Referral", "Career Page", "Other"] as const
 
 const optionalText = z.string().trim().max(2_000).optional().or(z.literal(""))
