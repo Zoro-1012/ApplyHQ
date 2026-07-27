@@ -2,33 +2,305 @@
 
 import { useMemo, useState } from "react"
 import type { Application } from "@prisma/client"
-import { ExternalLink, ListFilter, Pencil, Search, SlidersHorizontal, X } from "lucide-react"
+import {
+  ExternalLink,
+  ListFilter,
+  Pencil,
+  Search,
+  SlidersHorizontal,
+  X,
+} from "lucide-react"
 
 import { ApplicationDialog } from "@/features/applications/application-dialog"
 import { DeleteApplicationDialog } from "@/features/applications/delete-application-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import {
+  PremiumCard,
+  PremiumCardContent,
+} from "@/components/ui/premium-card"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 
 const statuses = ["Applied", "OA", "Interview", "Offer", "Rejected", "Ghosted"]
-const badgeStyles: Record<string, string> = { Applied: "bg-sky-50 text-sky-700", OA: "bg-amber-50 text-amber-700", Interview: "bg-violet-50 text-violet-700", Offer: "bg-emerald-50 text-emerald-700", Rejected: "bg-rose-50 text-rose-700", Ghosted: "bg-zinc-100 text-zinc-600" }
-const formatDate = (date: Date) => new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(new Date(date))
 
-export function ApplicationsClient({ applications }: { applications: Application[] }) {
+const badgeStyles: Record<string, string> = {
+  Applied: "bg-[#471eff]/10 text-[#9fa5ff] border-[#471eff]/20",
+  OA: "bg-[#ffb547]/10 text-[#ffb547] border-[#ffb547]/20",
+  Interview: "bg-[#c50eff]/10 text-[#e099ff] border-[#c50eff]/20",
+  Offer: "bg-[#00d084]/10 text-[#00d084] border-[#00d084]/20",
+  Rejected: "bg-[#ff5a6a]/10 text-[#ff5a6a] border-[#ff5a6a]/20",
+  Ghosted: "bg-white/[0.06] text-[#9fa5b5] border-white/[0.08]",
+}
+
+const formatDate = (date: Date) =>
+  new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(date))
+
+function companyInitial(company: string) {
+  return company.charAt(0).toUpperCase()
+}
+
+export function ApplicationsClient({
+  applications,
+}: {
+  applications: Application[]
+}) {
   const [query, setQuery] = useState("")
   const [status, setStatus] = useState<string | null>("all")
   const [platform, setPlatform] = useState<string | null>("all")
   const [sort, setSort] = useState<string | null>("newest")
-  const platforms = useMemo(() => [...new Set(applications.map((item) => item.platform))].sort(), [applications])
-  const rows = useMemo(() => applications.filter((item) => {
-    const matchesSearch = `${item.company} ${item.role}`.toLowerCase().includes(query.toLowerCase())
-    return matchesSearch && (status === "all" || item.status === status) && (platform === "all" || item.platform === platform)
-  }).sort((a, b) => sort === "oldest" ? a.appliedAt.getTime() - b.appliedAt.getTime() : b.appliedAt.getTime() - a.appliedAt.getTime()), [applications, platform, query, sort, status])
-  const clearFilters = () => { setQuery(""); setStatus("all"); setPlatform("all"); setSort("newest") }
-  const filtered = query || status !== "all" || platform !== "all" || sort !== "newest"
 
-  return <Card className="border-0 bg-white py-0 shadow-sm ring-zinc-900/6 dark:bg-zinc-900 dark:ring-white/8"><CardContent className="px-0"><div className="space-y-3 border-b border-zinc-100 px-5 py-4 dark:border-white/8"><div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"><div className="relative max-w-md flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400" /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search company or role..." className="h-9 bg-zinc-50 pl-9 dark:bg-white/5" aria-label="Search applications by company or role" /></div><ApplicationDialog /></div><div className="flex flex-wrap items-center gap-2"><span className="hidden items-center gap-1.5 text-xs font-medium text-zinc-500 sm:flex"><SlidersHorizontal className="size-3.5" />Filters</span><Select value={status} onValueChange={setStatus}><SelectTrigger className="h-8 w-34 bg-white text-xs dark:bg-white/5" aria-label="Filter by status"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem>{statuses.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select><Select value={platform} onValueChange={setPlatform}><SelectTrigger className="h-8 w-35 bg-white text-xs dark:bg-white/5" aria-label="Filter by platform"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All platforms</SelectItem>{platforms.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select><Select value={sort} onValueChange={setSort}><SelectTrigger className="h-8 w-36 bg-white text-xs dark:bg-white/5" aria-label="Sort by applied date"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="newest">Newest first</SelectItem><SelectItem value="oldest">Oldest first</SelectItem></SelectContent></Select>{filtered && <Button variant="ghost" size="sm" onClick={clearFilters} className="h-8 text-xs text-zinc-500"><X />Clear</Button>}<span aria-live="polite" className="ml-auto text-xs text-zinc-500 dark:text-zinc-400">{rows.length} {rows.length === 1 ? "application" : "applications"}</span></div></div><Table><TableHeader><TableRow className="hover:bg-transparent"><TableHead className="pl-5">Company</TableHead><TableHead>Role</TableHead><TableHead className="hidden md:table-cell">Platform</TableHead><TableHead>Status</TableHead><TableHead className="hidden lg:table-cell">Applied</TableHead><TableHead className="pr-5 text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{rows.map((item) => <TableRow key={item.id}><TableCell className="pl-5 font-medium">{item.company}</TableCell><TableCell className="text-zinc-600 dark:text-zinc-300">{item.role}</TableCell><TableCell className="hidden text-zinc-500 dark:text-zinc-400 md:table-cell">{item.platform}</TableCell><TableCell><Badge className={`border-0 ${badgeStyles[item.status] ?? badgeStyles.Applied}`}>{item.status}</Badge></TableCell><TableCell className="hidden text-zinc-500 dark:text-zinc-400 lg:table-cell">{formatDate(item.appliedAt)}</TableCell><TableCell className="pr-5"><div className="flex justify-end gap-1"><ApplicationDialog application={item} trigger={<Button variant="ghost" size="icon-sm" aria-label={`Edit ${item.company}`}><Pencil /></Button>} />{item.jobUrl && <Button variant="ghost" size="icon-sm" render={<a href={item.jobUrl} target="_blank" rel="noreferrer" />} aria-label={`Open ${item.company} job posting`}><ExternalLink /></Button>}<DeleteApplicationDialog application={item} onOptimisticDelete={() => undefined} /></div></TableCell></TableRow>)}{rows.length === 0 && <TableRow><TableCell colSpan={6} className="h-64"><div className="flex flex-col items-center justify-center text-center"><span className="mb-3 flex size-10 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/8"><ListFilter className="size-5" /></span><p className="text-sm font-medium">{applications.length === 0 ? "Start your application tracker" : "No matching applications"}</p><p className="mt-1 max-w-xs text-sm text-zinc-500 dark:text-zinc-400">{applications.length === 0 ? "Add your first opportunity to build a clear view of your job search." : "Try changing your search or filters to find what you need."}</p>{applications.length === 0 ? <ApplicationDialog trigger={<Button size="sm" className="mt-4">Add application</Button>} /> : <Button variant="outline" size="sm" onClick={clearFilters} className="mt-4">Clear filters</Button>}</div></TableCell></TableRow>}</TableBody></Table></CardContent></Card>
+  const platforms = useMemo(
+    () => [...new Set(applications.map((item) => item.platform))].sort(),
+    [applications]
+  )
+
+  const rows = useMemo(
+    () =>
+      applications
+        .filter((item) => {
+          const matchesSearch = `${item.company} ${item.role}`
+            .toLowerCase()
+            .includes(query.toLowerCase())
+          return (
+            matchesSearch &&
+            (status === "all" || item.status === status) &&
+            (platform === "all" || item.platform === platform)
+          )
+        })
+        .sort((a, b) =>
+          sort === "oldest"
+            ? a.appliedAt.getTime() - b.appliedAt.getTime()
+            : b.appliedAt.getTime() - a.appliedAt.getTime()
+        ),
+    [applications, platform, query, sort, status]
+  )
+
+  const clearFilters = () => {
+    setQuery("")
+    setStatus("all")
+    setPlatform("all")
+    setSort("newest")
+  }
+
+  const filtered =
+    query || status !== "all" || platform !== "all" || sort !== "newest"
+
+  return (
+    <PremiumCard>
+      <PremiumCardContent className="px-0 pb-0">
+        <div className="space-y-4 border-b border-white/[0.06] px-6 py-6">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="relative max-w-md flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-[#6e7386]" />
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search company or role..."
+                className="pl-11"
+                aria-label="Search applications by company or role"
+              />
+            </div>
+            <ApplicationDialog />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="hidden items-center gap-2 text-xs font-medium text-[#6e7386] sm:flex">
+              <SlidersHorizontal className="size-3.5" />
+              Filters
+            </span>
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger
+                className="h-10 w-36"
+                aria-label="Filter by status"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                {statuses.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {item}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={platform} onValueChange={setPlatform}>
+              <SelectTrigger
+                className="h-10 w-40"
+                aria-label="Filter by platform"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All platforms</SelectItem>
+                {platforms.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {item}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={sort} onValueChange={setSort}>
+              <SelectTrigger
+                className="h-10 w-40"
+                aria-label="Sort by applied date"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="newest">Newest first</SelectItem>
+                <SelectItem value="oldest">Oldest first</SelectItem>
+              </SelectContent>
+            </Select>
+            {filtered && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={clearFilters}
+                className="h-10 text-[#9fa5b5]"
+              >
+                <X />
+                Clear
+              </Button>
+            )}
+            <span
+              aria-live="polite"
+              className="ml-auto text-xs text-[#6e7386]"
+            >
+              {rows.length}{" "}
+              {rows.length === 1 ? "application" : "applications"}
+            </span>
+          </div>
+        </div>
+
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="pl-6">Company</TableHead>
+              <TableHead>Role</TableHead>
+              <TableHead className="hidden md:table-cell">Platform</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="hidden lg:table-cell">Applied</TableHead>
+              <TableHead className="pr-6 text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((item) => (
+              <TableRow key={item.id} className="group">
+                <TableCell className="pl-6">
+                  <div className="flex items-center gap-3">
+                    <span className="gradient-primary flex size-10 items-center justify-center rounded-xl text-sm font-medium text-white">
+                      {companyInitial(item.company)}
+                    </span>
+                    <span className="font-medium text-white">{item.company}</span>
+                  </div>
+                </TableCell>
+                <TableCell className="text-[#9fa5b5]">{item.role}</TableCell>
+                <TableCell className="hidden md:table-cell">
+                  {item.platform}
+                </TableCell>
+                <TableCell>
+                  <Badge
+                    variant="outline"
+                    className={`h-7 rounded-full border px-3 ${badgeStyles[item.status] ?? badgeStyles.Applied}`}
+                  >
+                    {item.status}
+                  </Badge>
+                </TableCell>
+                <TableCell className="hidden lg:table-cell">
+                  {formatDate(item.appliedAt)}
+                </TableCell>
+                <TableCell className="pr-6">
+                  <div className="flex justify-end gap-1 opacity-80 transition-opacity group-hover:opacity-100">
+                    <ApplicationDialog
+                      application={item}
+                      trigger={
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Edit ${item.company}`}
+                        >
+                          <Pencil />
+                        </Button>
+                      }
+                    />
+                    {item.jobUrl && (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        render={
+                          <a
+                            href={item.jobUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                          />
+                        }
+                        aria-label={`Open ${item.company} job posting`}
+                      >
+                        <ExternalLink />
+                      </Button>
+                    )}
+                    <DeleteApplicationDialog
+                      application={item}
+                      onOptimisticDelete={() => undefined}
+                    />
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+            {rows.length === 0 && (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={6}>
+                  <EmptyState
+                    icon={ListFilter}
+                    title={
+                      applications.length === 0
+                        ? "Start your application tracker"
+                        : "No matching applications"
+                    }
+                    description={
+                      applications.length === 0
+                        ? "Add your first opportunity to build a clear view of your job search."
+                        : "Try changing your search or filters to find what you need."
+                    }
+                    action={
+                      applications.length === 0 ? (
+                        <ApplicationDialog
+                          trigger={<Button size="sm">Add application</Button>}
+                        />
+                      ) : (
+                        <Button variant="glass" size="sm" onClick={clearFilters}>
+                          Clear filters
+                        </Button>
+                      )
+                    }
+                  />
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </PremiumCardContent>
+    </PremiumCard>
+  )
 }

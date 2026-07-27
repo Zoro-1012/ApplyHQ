@@ -1,5 +1,5 @@
 import { auth } from "@/auth"
-import { getGmailEmailsForUser } from "@/lib/import/import"
+import { importService } from "@/lib/import/service"
 import { ImportManager } from "@/features/import/import-manager.client"
 
 export const dynamic = "force-dynamic"
@@ -10,6 +10,6 @@ export default async function ImportPage() {
     return <div className="mx-auto max-w-3xl py-24 text-center">Please sign in to import applications.</div>
   }
 
-  const gmail = await getGmailEmailsForUser(session.user.id)
+  const gmail = await importService.getImportPreview(session.user.id)
   return <ImportManager gmail={gmail} />
 }

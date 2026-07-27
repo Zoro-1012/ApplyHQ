@@ -4,9 +4,9 @@ import { useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { CheckCircle2, CircleAlert } from "lucide-react"
-import type { GmailImportResult } from "@/lib/import/import"
+import type { ImportResult } from "@/lib/import/types"
 
-export function ImportManager({ gmail }: { gmail: GmailImportResult }) {
+export function ImportManager({ gmail }: { gmail: ImportResult }) {
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const emails = gmail.emails
   const selectedEmails = useMemo(() => emails.filter((email) => selected[email.id] !== false), [emails, selected])

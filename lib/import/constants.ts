@@ -1,0 +1,30 @@
+export const IMPORT_STATUS = {
+  connected: "connected",
+  notConnected: "not-connected",
+  permissionRequired: "permission-required",
+  error: "error",
+} as const
+
+export const PARSER_CONFIDENCE_THRESHOLD = 0.7
+export const PARSER_RETRY_ATTEMPTS = 2
+export const PARSER_FALLBACK_CONFIDENCE = 0.72
+
+export const PARSER_NON_JOB_SIGNALS = [
+  "otp",
+  "one time password",
+  "bank",
+  "invoice",
+  "receipt",
+  "shopping",
+  "newsletter",
+  "marketing",
+  "security alert",
+  "profile view",
+  "viewed your profile",
+  "password reset",
+  "welcome to",
+  "unsubscribe",
+  "google account data",
+] as const
+
+export const APPLICATION_STATUSES = ["Applied", "OA", "Interview", "Offer", "Rejected", "Recruiter Outreach", "Referral"] as const

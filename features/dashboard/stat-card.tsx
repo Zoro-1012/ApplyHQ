@@ -1,11 +1,89 @@
 import { motion } from "framer-motion"
-import { ArrowDownRight, ArrowUpRight } from "lucide-react"
-import { Card, CardContent } from "@/components/ui/card"
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Briefcase,
+  Handshake,
+  Target,
+  XCircle,
+} from "lucide-react"
 
-type Stat = { label: string; value: string; change: string; description: string; tone: "blue" | "violet" | "emerald" | "rose" }
-const tones = { blue: "bg-blue-500", violet: "bg-violet-500", emerald: "bg-emerald-500", rose: "bg-rose-500" }
+import {
+  PremiumCard,
+  PremiumCardContent,
+} from "@/components/ui/premium-card"
+
+type Stat = {
+  label: string
+  value: string
+  change: string
+  description: string
+  tone: "blue" | "violet" | "emerald" | "rose"
+}
+
+const icons = {
+  blue: Briefcase,
+  violet: Target,
+  emerald: Handshake,
+  rose: XCircle,
+}
+
+const accents = {
+  blue: "from-[#471eff]/20 to-[#4514f8]/5",
+  violet: "from-[#4514f8]/20 to-[#c50eff]/10",
+  emerald: "from-[#00d084]/15 to-[#4514f8]/5",
+  rose: "from-[#ff5a6a]/15 to-[#c50eff]/5",
+}
+
+const glow = {
+  blue: "group-hover:shadow-[0_0_0_1px_rgba(71,30,255,0.25),0_16px_40px_-12px_rgba(71,30,255,0.35)]",
+  violet:
+    "group-hover:shadow-[0_0_0_1px_rgba(197,14,255,0.25),0_16px_40px_-12px_rgba(197,14,255,0.35)]",
+  emerald:
+    "group-hover:shadow-[0_0_0_1px_rgba(0,208,132,0.25),0_16px_40px_-12px_rgba(0,208,132,0.35)]",
+  rose: "group-hover:shadow-[0_0_0_1px_rgba(255,90,106,0.25),0_16px_40px_-12px_rgba(255,90,106,0.35)]",
+}
 
 export function StatCard({ stat, index }: { stat: Stat; index: number }) {
   const positive = !stat.change.startsWith("-")
-  return <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: index * 0.06 }}><Card className="gap-4 border-0 bg-white py-5 shadow-sm ring-zinc-900/6 dark:bg-zinc-900 dark:ring-white/8"><CardContent className="px-5"><div className="flex items-center justify-between"><p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">{stat.label}</p><span className={`size-2 rounded-full ${tones[stat.tone]}`} /></div><p className="mt-3 text-3xl font-semibold tracking-tight">{stat.value}</p><p className="mt-2 flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400"><span className={positive ? "flex items-center font-medium text-emerald-600" : "flex items-center font-medium text-rose-600"}>{positive ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}{stat.change}</span>{stat.description}</p></CardContent></Card></motion.div>
+  const Icon = icons[stat.tone]
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20, filter: "blur(6px)" }}
+      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+      transition={{ duration: 0.45, delay: index * 0.08, ease: [0.16, 1, 0.3, 1] }}
+      className="group"
+    >
+      <PremiumCard className={`h-full transition-shadow duration-300 ${glow[stat.tone]}`}>
+        <PremiumCardContent className="relative overflow-hidden">
+          <div
+            className={`pointer-events-none absolute -top-10 -right-10 size-32 rounded-full bg-gradient-to-br ${accents[stat.tone]} opacity-0 blur-2xl transition-opacity duration-500 group-hover:opacity-100`}
+          />
+          <div className="relative flex items-start justify-between">
+            <div
+              className={`flex size-11 items-center justify-center rounded-2xl bg-gradient-to-br ${accents[stat.tone]} border border-white/[0.08] transition-transform duration-300 group-hover:scale-105`}
+            >
+              <Icon className="size-5 text-white" />
+            </div>
+            <span
+              className={`flex items-center gap-0.5 text-xs font-medium tabular-nums ${positive ? "text-[#00d084]" : "text-[#ff5a6a]"}`}
+            >
+              {positive ? (
+                <ArrowUpRight className="size-3" />
+              ) : (
+                <ArrowDownRight className="size-3" />
+              )}
+              {stat.change}
+            </span>
+          </div>
+          <p className="relative mt-6 text-3xl font-medium tracking-tight text-white tabular-nums">
+            {stat.value}
+          </p>
+          <p className="relative mt-2 text-sm text-[#9fa5b5]">{stat.label}</p>
+          <p className="relative mt-1 text-xs text-[#6e7386]">{stat.description}</p>
+        </PremiumCardContent>
+      </PremiumCard>
+    </motion.div>
+  )
 }

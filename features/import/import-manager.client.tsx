@@ -4,10 +4,9 @@ import { useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { CheckCircle2, CircleAlert } from "lucide-react"
-import type { GmailImportResult } from "@/lib/import/import"
-import type { ParsedApplication } from "@/lib/import/types"
+import type { ImportResult, ParsedApplication } from "@/lib/import/types"
 
-export function ImportManager({ gmail }: { gmail: GmailImportResult }) {
+export function ImportManager({ gmail }: { gmail: ImportResult }) {
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const [editing, setEditing] = useState<Record<string, boolean>>({})
   const [overrides, setOverrides] = useState<Record<string, Partial<ParsedApplication>>>({})

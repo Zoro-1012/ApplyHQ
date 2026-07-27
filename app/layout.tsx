@@ -1,16 +1,31 @@
 import type { Metadata } from "next"
 import { Geist } from "next/font/google"
-import { AppShell } from "@/components/layout/app-shell"
+
+import { auth } from "@/auth"
+import { ConditionalAppShell } from "@/components/layout/conditional-app-shell"
 import { Toaster } from "@/components/ui/sonner"
 import "./globals.css"
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] })
 
 export const metadata: Metadata = {
-  title: "ApplyHQ — Job search, organized",
-  description: "A calm command center for your job search.",
+  title: "ApplyHQ — AI-powered job search command center",
+  description: "Track applications, automate imports, and stay ahead of every opportunity.",
 }
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" className={`${geistSans.variable} h-full antialiased`}><body className="min-h-full"><AppShell>{children}</AppShell><Toaster richColors position="bottom-right" /></body></html>
+export default async function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
+  const session = await auth()
+
+  return (
+    <html lang="en" className={`${geistSans.variable} dark h-full antialiased`}>
+      <body className="min-h-full">
+        <ConditionalAppShell authenticated={!!session?.user}>
+          {children}
+        </ConditionalAppShell>
+        <Toaster richColors position="bottom-right" />
+      </body>
+    </html>
+  )
 }

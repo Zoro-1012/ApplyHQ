@@ -1,22 +1,246 @@
 "use client"
 
+import Link from "next/link"
 import { useMemo, useState } from "react"
 import { motion } from "framer-motion"
-import { ArrowUpRight, Filter, Search } from "lucide-react"
+import { ArrowUpRight, Filter, Inbox, Search, Sparkles } from "lucide-react"
+
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { applicationStatuses, applications, dashboardStats } from "@/lib/mock-data"
+import {
+  PremiumCard,
+  PremiumCardContent,
+  PremiumCardDescription,
+  PremiumCardHeader,
+  PremiumCardTitle,
+} from "@/components/ui/premium-card"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import {
+  applicationStatuses,
+  applications,
+  dashboardStats,
+} from "@/lib/mock-data"
+
 import { DashboardInsights, DashboardWorkstreams } from "./dashboard-insights"
+import { QuickActions } from "./quick-actions"
 import { StatCard } from "./stat-card"
 import { StatusBadge } from "./status-badge"
+
+function getGreeting() {
+  const hour = new Date().getHours()
+  if (hour < 12) return "Good morning"
+  if (hour < 17) return "Good afternoon"
+  return "Good evening"
+}
+
+function formatDate() {
+  return new Intl.DateTimeFormat("en", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  }).format(new Date())
+}
 
 export function Dashboard() {
   const [query, setQuery] = useState("")
   const [status, setStatus] = useState<string | null>("all")
-  const filtered = useMemo(() => applications.filter((item) => (status === "all" || item.status === status) && `${item.company} ${item.role} ${item.platform}`.toLowerCase().includes(query.toLowerCase())), [query, status])
-  return <div className="mx-auto max-w-7xl"><motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="mb-9 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">Friday, July 17</p><h1 className="text-3xl font-semibold tracking-[-0.035em] sm:text-[32px]">Good afternoon, Nipurn.</h1><p className="mt-2 text-[15px] text-zinc-500 dark:text-zinc-400">A focused view of every opportunity in your pipeline.</p></div><Button variant="outline" size="sm" className="w-fit border-zinc-200 bg-white text-zinc-700 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300"><ArrowUpRight />View insights</Button></motion.section><section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{dashboardStats.map((stat, index) => <StatCard key={stat.label} stat={stat} index={index} />)}</section><DashboardInsights /><DashboardWorkstreams /><motion.section id="applications" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.3 }} className="mt-8"><Card className="gap-0 border-0 bg-white py-0 shadow-sm ring-zinc-900/6 dark:bg-zinc-900 dark:ring-white/8"><CardHeader className="gap-4 border-b border-zinc-100 px-5 py-5 dark:border-white/8 sm:flex sm:flex-row sm:items-center sm:justify-between"><div><CardTitle className="text-base font-semibold">Recent applications</CardTitle><p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Track every opportunity in one place.</p></div><Badge variant="secondary" className="w-fit bg-zinc-100 text-zinc-600 dark:bg-white/8 dark:text-zinc-300">{filtered.length} shown</Badge></CardHeader><CardContent className="px-0"><div className="flex flex-col gap-3 border-b border-zinc-100 px-5 py-4 dark:border-white/8 sm:flex-row"><div className="relative flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400" /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search applications..." className="h-9 border-zinc-200 bg-zinc-50 pl-9 dark:border-white/10 dark:bg-white/5" /></div><Select value={status} onValueChange={setStatus}><SelectTrigger className="h-9 w-full border-zinc-200 bg-white sm:w-40 dark:border-white/10 dark:bg-white/5"><Filter className="size-3.5 text-zinc-400" /><SelectValue placeholder="All statuses" /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem>{applicationStatuses.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select></div><Table><TableHeader><TableRow className="hover:bg-transparent"><TableHead className="h-11 pl-5 text-xs font-medium text-zinc-500 dark:text-zinc-400">Company</TableHead><TableHead className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Role</TableHead><TableHead className="hidden text-xs font-medium text-zinc-500 dark:text-zinc-400 md:table-cell">Platform</TableHead><TableHead className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Status</TableHead><TableHead className="hidden pr-5 text-right text-xs font-medium text-zinc-500 dark:text-zinc-400 sm:table-cell">Applied date</TableHead></TableRow></TableHeader><TableBody>{filtered.map((item) => <TableRow key={item.id} className="cursor-pointer dark:hover:bg-white/5"><TableCell className="py-3 pl-5"><div className="flex items-center gap-3"><span className={`flex size-8 items-center justify-center rounded-lg text-xs font-bold ${item.logoClassName}`}>{item.logo}</span><span className="font-medium">{item.company}</span></div></TableCell><TableCell className="max-w-45 truncate py-3 text-zinc-600 dark:text-zinc-300 sm:max-w-none">{item.role}</TableCell><TableCell className="hidden py-3 text-zinc-500 dark:text-zinc-400 md:table-cell">{item.platform}</TableCell><TableCell className="py-3"><StatusBadge status={item.status} /></TableCell><TableCell className="hidden py-3 pr-5 text-right text-zinc-500 dark:text-zinc-400 sm:table-cell">{item.appliedDate}</TableCell></TableRow>)}{filtered.length === 0 && <TableRow><TableCell colSpan={5} className="h-32 text-center text-sm text-zinc-500">No applications match your search.</TableCell></TableRow>}</TableBody></Table></CardContent></Card></motion.section></div>
+
+  const filtered = useMemo(
+    () =>
+      applications.filter(
+        (item) =>
+          (status === "all" || item.status === status) &&
+          `${item.company} ${item.role} ${item.platform}`
+            .toLowerCase()
+            .includes(query.toLowerCase())
+      ),
+    [query, status]
+  )
+
+  return (
+    <div className="mx-auto max-w-7xl">
+      <motion.section
+        initial={{ opacity: 0, y: 16, filter: "blur(6px)" }}
+        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+        className="mb-10 flex flex-col gap-6 border-b border-white/[0.06] pb-8 lg:flex-row lg:items-end lg:justify-between"
+      >
+        <div>
+          <div className="flex items-center gap-2 text-sm text-[#6e7386]">
+            <span className="relative flex size-1.5">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#00d084] opacity-60" />
+              <span className="relative inline-flex size-1.5 rounded-full bg-[#00d084]" />
+            </span>
+            {formatDate()}
+          </div>
+          <h1 className="mt-3 text-4xl font-medium tracking-[-0.03em] text-white sm:text-5xl">
+            {getGreeting()}, Nipurn.
+          </h1>
+          <p className="mt-3 max-w-xl text-base leading-relaxed text-[#9fa5b5]">
+            A focused view of every opportunity in your pipeline — powered by AI
+            automation.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="glass" size="sm" render={<Link href="/import" />}>
+            <Sparkles className="text-[#c50eff]" />
+            Import with AI
+          </Button>
+          <Button variant="glass" size="sm" render={<Link href="#analytics" />}>
+            <ArrowUpRight />
+            View insights
+          </Button>
+        </div>
+      </motion.section>
+
+      <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        {dashboardStats.map((stat, index) => (
+          <StatCard key={stat.label} stat={stat} index={index} />
+        ))}
+      </section>
+
+      <QuickActions />
+
+      <DashboardInsights />
+
+      <DashboardWorkstreams />
+
+      <motion.section
+        id="applications"
+        initial={{ opacity: 0, y: 20, filter: "blur(6px)" }}
+        whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+        viewport={{ once: true, margin: "-80px" }}
+        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+        className="mt-8"
+      >
+        <PremiumCard>
+          <PremiumCardHeader className="flex flex-col gap-4 border-b border-white/[0.06] pb-6 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <PremiumCardTitle>Recent applications</PremiumCardTitle>
+              <PremiumCardDescription className="mt-1">
+                Track every opportunity in one place.
+              </PremiumCardDescription>
+            </div>
+            <Badge variant="secondary" className="border border-white/[0.08]">
+              {filtered.length} shown
+            </Badge>
+          </PremiumCardHeader>
+
+          <PremiumCardContent className="px-0 pb-0">
+            <div className="flex flex-col gap-3 border-b border-white/[0.06] px-6 py-5 sm:flex-row">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-[#6e7386]" />
+                <Input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search applications..."
+                  className="pl-11"
+                />
+              </div>
+              <Select value={status} onValueChange={setStatus}>
+                <SelectTrigger className="h-11 w-full sm:w-44">
+                  <Filter className="size-4 text-[#6e7386]" />
+                  <SelectValue placeholder="All statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All statuses</SelectItem>
+                  {applicationStatuses.map((item) => (
+                    <SelectItem key={item} value={item}>
+                      {item}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="pl-6">Company</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead className="hidden md:table-cell">Platform</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="hidden pr-6 text-right sm:table-cell">
+                    Applied date
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.map((item) => (
+                  <TableRow
+                    key={item.id}
+                    className="cursor-pointer transition-colors duration-150"
+                  >
+                    <TableCell className="pl-6">
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={`flex size-10 items-center justify-center rounded-xl text-xs font-medium ring-1 ring-white/[0.06] ${item.logoClassName}`}
+                        >
+                          {item.logo}
+                        </span>
+                        <span className="font-medium text-white">
+                          {item.company}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="max-w-45 truncate text-[#9fa5b5] sm:max-w-none">
+                      {item.role}
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell">
+                      {item.platform}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={item.status} />
+                    </TableCell>
+                    <TableCell className="hidden pr-6 text-right tabular-nums sm:table-cell">
+                      {item.appliedDate}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {filtered.length === 0 && (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={5}>
+                      <EmptyState
+                        icon={Inbox}
+                        title="No applications match your search"
+                        description="Try adjusting your filters or search terms to find what you're looking for."
+                        action={
+                          <Button
+                            variant="glass"
+                            size="sm"
+                            onClick={() => {
+                              setQuery("")
+                              setStatus("all")
+                            }}
+                          >
+                            Clear filters
+                          </Button>
+                        }
+                      />
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </PremiumCardContent>
+        </PremiumCard>
+      </motion.section>
+    </div>
+  )
 }

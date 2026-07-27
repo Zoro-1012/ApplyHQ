@@ -1,7 +1,7 @@
 "use server"
 
 import { auth } from "@/auth"
-import { importParsedApplications } from "@/lib/import/import"
+import { importService } from "@/lib/import/service"
 import type { ParsedApplication } from "@/lib/import/types"
 
 export async function importApplications(applications: ParsedApplication[]) {
@@ -10,5 +10,5 @@ export async function importApplications(applications: ParsedApplication[]) {
     throw new Error("Authentication required")
   }
 
-  return importParsedApplications(session.user.id, applications)
+  return importService.importApplications(session.user.id, applications)
 }

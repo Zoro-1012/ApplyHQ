@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
-import { importParsedApplications } from "@/lib/import/import"
+import { importService } from "@/lib/import/service"
 
 export async function POST(req: Request) {
   const session = await auth()
@@ -15,7 +15,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid payload" }, { status: 400 })
     }
 
-    const count = await importParsedApplications(session.user.id, applications)
+    const count = await importService.importApplications(session.user.id, applications)
     return NextResponse.json({ imported: count })
   } catch (err) {
     console.error(err)

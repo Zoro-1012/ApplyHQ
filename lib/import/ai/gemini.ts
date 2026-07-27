@@ -1,4 +1,5 @@
-import type { EmailMessage, ParsedApplication, ProviderSource } from "../types"
+import type { EmailMessage, ParsedApplication, ParserResponse, ProviderSource } from "../types"
+import { PARSER_CONFIDENCE_THRESHOLD, PARSER_FALLBACK_CONFIDENCE, PARSER_NON_JOB_SIGNALS } from "../constants"
 
 const providerLabels: Record<string, ProviderSource> = {
   gmail: "Gmail",
@@ -14,30 +15,13 @@ type ParsedClassification =
   | "Recruiter Outreach"
   | "Referral"
 
-type GeminiParseResponse = {
-  classification?: string | null
-  company?: string | null
-  role?: string | null
-  status?: string | null
-  platform?: string | null
-  appliedDate?: string | null
-  deadline?: string | null
-  interviewDate?: string | null
-  location?: string | null
-  salary?: string | null
-  recruiterEmail?: string | null
-  recruiterName?: string | null
-  jobUrl?: string | null
-  notes?: string | null
-  confidence?: number | null
-  reason?: string | null
-}
+type GeminiParseResponse = ParserResponse
 
 const DETAILED_PROMPT = `You are a strict recruiting-email parser. Classify the email into exactly one of these values: Job Application, OA, Interview, Rejection, Offer, Recruiter Outreach, Referral. Return null for anything else, especially OTPs, bank emails, shopping receipts, newsletters, marketing, security reminders, profile views, general notifications, and other non-job content. If the email is job-related, return a JSON object with: classification, company, role, status, platform, appliedDate, deadline, interviewDate, location, salary, recruiterEmail, recruiterName, jobUrl, notes, confidence. Do not use Unknown or placeholder values. If the information is weak, ambiguous, or not confidently job-related, return null. Return JSON only.`
 
 const SIMPLIFIED_PROMPT = `You are a strict recruiting-email parser. Determine whether the email is clearly job-related. If it is probably job-related, return a JSON object with: classification, company, role, status, platform, confidence, recruiterEmail, jobUrl, notes. Return null for non-job content, weak signals, or ambiguous cases. Return JSON only.`
 
-const MIN_CONFIDENCE = 0.7
+const MIN_CONFIDENCE = PARSER_CONFIDENCE_THRESHOLD
 
 function normalizeText(input: string): string {
   return input.replace(/\s+/g, " ").trim()
@@ -412,8 +396,7 @@ function buildHeuristicCandidate(email: EmailMessage): ParsedApplication | null 
   const text = `${email.subject}\n${email.snippet}\n${email.body}`
   const normalized = text.toLowerCase()
 
-  const nonJobSignals = ["otp", "one time password", "bank", "invoice", "receipt", "shopping", "newsletter", "marketing", "security alert", "profile view", "viewed your profile", "password reset", "welcome to", "unsubscribe", "google account data"]
-  if (nonJobSignals.some((signal) => normalized.includes(signal))) {
+  if (PARSER_NON_JOB_SIGNALS.some((signal) => normalized.includes(signal))) {
     return null
   }
 
@@ -434,7 +417,7 @@ function buildHeuristicCandidate(email: EmailMessage): ParsedApplication | null 
   const company = inferCompanyHeuristic(text, email.from)
   const role = inferRoleHeuristic(text)
   const platform = inferPlatform(text)
-  const confidence = Math.min(0.99, 0.72 + (company ? 0.08 : 0) + (role ? 0.08 : 0) + (platform ? 0.04 : 0) + (inferUrl(text) ? 0.05 : 0))
+  const confidence = Math.min(0.99, PARSER_FALLBACK_CONFIDENCE + (company ? 0.08 : 0) + (role ? 0.08 : 0) + (platform ? 0.04 : 0) + (inferUrl(text) ? 0.05 : 0))
 
   if (!company || !role || !isMeaningfulRole(role) || confidence < MIN_CONFIDENCE) {
     return null

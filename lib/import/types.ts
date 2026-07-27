@@ -36,3 +36,31 @@ export interface ParsedApplication {
 export interface ImportPreviewItem extends ParsedApplication {
   selected: boolean
 }
+
+export type ImportStatus = "connected" | "not-connected" | "permission-required" | "error"
+
+export interface ImportResult {
+  status: ImportStatus
+  applications: ParsedApplication[]
+  emails: EmailMessage[]
+  message?: string
+}
+
+export interface ParserResponse {
+  classification?: string | null
+  company?: string | null
+  role?: string | null
+  status?: string | null
+  platform?: string | null
+  appliedDate?: string | null
+  deadline?: string | null
+  interviewDate?: string | null
+  location?: string | null
+  salary?: string | null
+  recruiterEmail?: string | null
+  recruiterName?: string | null
+  jobUrl?: string | null
+  notes?: string | null
+  confidence?: number | null
+  reason?: string | null
+}
