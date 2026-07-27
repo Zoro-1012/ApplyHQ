@@ -1,6 +1,9 @@
 export const IMPORT_STATUS = {
   connected: "connected",
+  idle: "idle",
   notConnected: "not-connected",
+  notConfigured: "not-configured",
+  reauthRequired: "reauth-required",
   permissionRequired: "permission-required",
   error: "error",
 } as const
@@ -11,6 +14,12 @@ export const PARSER_FALLBACK_CONFIDENCE = 0.72
 
 /** How many emails may be parsed at once. Keeps the Gemini free tier happy. */
 export const PARSER_CONCURRENCY = 5
+
+/** How many messages a single scan reads from each mailbox. */
+export const SCAN_MESSAGE_LIMIT = 100
+
+export const GEMINI_MODEL = "gemini-2.0-flash"
+export const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`
 
 export const PARSER_NON_JOB_SIGNALS = [
   "otp",

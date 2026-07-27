@@ -1,5 +1,10 @@
 import type { EmailMessage, ParsedApplication, ParserResponse, ProviderSource } from "@shared/import-types"
-import { PARSER_CONFIDENCE_THRESHOLD, PARSER_FALLBACK_CONFIDENCE, PARSER_NON_JOB_SIGNALS } from "../constants"
+import {
+  GEMINI_ENDPOINT,
+  PARSER_CONFIDENCE_THRESHOLD,
+  PARSER_FALLBACK_CONFIDENCE,
+  PARSER_NON_JOB_SIGNALS,
+} from "../constants"
 import { emailDateToIso, findLabelledDate, normalizeToIsoDate } from "@shared/dates"
 import { resolvePlatform, toApplicationStatus } from "../normalize"
 
@@ -29,14 +34,66 @@ function normalizeText(input: string): string {
   return input.replace(/\s+/g, " ").trim()
 }
 
+const PLACEHOLDER_VALUES = [
+  "unknown",
+  "n/a",
+  "na",
+  "tbd",
+  "none",
+  "null",
+  "undefined",
+  "not specified",
+  "not mentioned",
+  "not available",
+  "not provided",
+  "unspecified",
+  "-",
+  "--",
+]
+
 function sanitizeString(value: string | null | undefined): string | undefined {
   const trimmed = value?.toString().trim()
   if (!trimmed) return undefined
-  const lowered = trimmed.toLowerCase()
-  if (["unknown", "n/a", "na", "tbd", "none", "null", "undefined"].includes(lowered)) {
-    return undefined
-  }
+  if (PLACEHOLDER_VALUES.includes(trimmed.toLowerCase())) return undefined
   return trimmed
+}
+
+/**
+ * Words that are never a company name.
+ *
+ * The heuristic company matcher used to happily return things like "email" or
+ * "Team", which is how a row titled `email — Software Development Engineer`
+ * ended up saved. A company also has to look like a name rather than a
+ * sentence fragment.
+ */
+const NON_COMPANY_WORDS = new Set([
+  "email", "mail", "inbox", "team", "hiring", "careers", "career", "jobs", "job",
+  "recruiting", "recruitment", "recruiter", "talent", "hr", "noreply", "no-reply",
+  "notification", "notifications", "alert", "alerts", "update", "updates", "info",
+  "support", "help", "admin", "service", "services", "account", "accounts",
+  "application", "applications", "apply", "candidate", "the", "your", "our", "you",
+  "we", "us", "here", "this", "that", "today", "new", "please", "thanks", "thank",
+  "hello", "hi", "dear", "regards", "opportunity", "opportunities", "position",
+  "role", "interview", "offer", "assessment", "google", "linkedin", "unknown",
+])
+
+function isMeaningfulCompany(value: string | undefined): value is string {
+  const trimmed = value?.trim()
+  if (!trimmed) return false
+
+  const lowered = trimmed.toLowerCase()
+  if (NON_COMPANY_WORDS.has(lowered)) return false
+  // Single letters and bare numbers are noise.
+  if (trimmed.length < 2) return false
+  if (/^\d+$/.test(trimmed)) return false
+  // Must contain at least one letter.
+  if (!/[a-z]/i.test(trimmed)) return false
+  // A full sentence is a parse failure, not a company.
+  if (trimmed.split(/\s+/).length > 6) return false
+  // Every word being a stop word means we matched prose.
+  if (trimmed.split(/\s+/).every((word) => NON_COMPANY_WORDS.has(word.toLowerCase()))) return false
+
+  return true
 }
 
 function normalizeClassification(value: string | null | undefined): ParsedClassification | null {
@@ -86,12 +143,16 @@ function inferPlatform(text: string): string {
  */
 const APPLIED_DATE_KEYWORDS = [
   "applied on",
-  "applied",
+  "applying on",
+  "received your application on",
   "application received on",
-  "application was received",
+  "application was received on",
+  "your application on",
+  "application on",
   "submitted on",
   "date of application",
   "you applied",
+  "applied",
 ]
 
 const DEADLINE_KEYWORDS = [
@@ -255,6 +316,29 @@ function isMeaningfulRole(value: string | undefined): boolean {
   return roleTerms.some((term) => normalized.includes(term))
 }
 
+/** Words that can trail a captured role but are never part of its title. */
+const ROLE_TRAILING_WORDS = new Set([
+  "received", "invitation", "application", "offer", "assessment", "scheduled",
+  "joined", "join", "interview", "screening", "stage", "for", "to", "from",
+  "with", "at", "via", "please", "has", "have", "had", "been", "is", "was",
+  "were", "will", "be", "and", "the", "a", "an", "on", "in", "of", "your",
+  "our", "we", "you", "it", "that", "this", "successfully", "now", "today",
+])
+
+/**
+ * Trims trailing filler off a captured role.
+ *
+ * The old single-word regex left titles like "Backend Engineer has been",
+ * because it stripped one word at most and "been" was not in its list.
+ */
+function trimRoleTail(value: string): string {
+  const words = value.split(/\s+/)
+  while (words.length > 1 && ROLE_TRAILING_WORDS.has(words[words.length - 1].toLowerCase())) {
+    words.pop()
+  }
+  return words.join(" ")
+}
+
 function inferRoleHeuristic(text: string): string | undefined {
   const patterns = [
     /(?:for|position|role|title|as)\s+([A-Z][A-Za-z0-9/&().-]+(?:\s+[A-Za-z0-9/&().-]+){0,3})/i,
@@ -265,13 +349,9 @@ function inferRoleHeuristic(text: string): string | undefined {
   for (const pattern of patterns) {
     const match = text.match(pattern)
     if (match?.[1]) {
-      const candidate = match[1]
-        .trim()
-        .replace(/\s+(received|invitation|application|offer|assessment|scheduled|joined|join|interview|screening|stage|for|to|from|with|at|via|please)$/i, "")
-        .split(/\s+and\s+/i)[0]
-        .split(/\s+/)
-        .slice(0, 8)
-        .join(" ")
+      const candidate = trimRoleTail(
+        match[1].trim().split(/\s+and\s+/i)[0].split(/\s+/).slice(0, 8).join(" "),
+      )
       if (candidate && isMeaningfulRole(candidate)) {
         return candidate
       }
@@ -334,13 +414,24 @@ function extractJson(text: string): GeminiParseResponse | null {
   }
 }
 
+/** Warn once per process rather than once per email. */
+let warnedAboutMissingKey = false
+
 async function callGemini(prompt: string): Promise<GeminiParseResponse | null> {
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) {
+    if (!warnedAboutMissingKey) {
+      warnedAboutMissingKey = true
+      console.warn(
+        "[parser] GEMINI_API_KEY is not set. Falling back to the keyword parser, " +
+          "which is far more conservative and will miss most applications. " +
+          "Add the key to .env.local and restart to enable AI parsing.",
+      )
+    }
     return null
   }
 
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`, {
+  const response = await fetch(`${GEMINI_ENDPOINT}?key=${apiKey}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -353,7 +444,8 @@ async function callGemini(prompt: string): Promise<GeminiParseResponse | null> {
   })
 
   if (!response.ok) {
-    console.error(`[parser] Gemini request failed with ${response.status}`)
+    const detail = await response.text().catch(() => "")
+    console.error(`[parser] Gemini request failed with ${response.status}: ${detail.slice(0, 300)}`)
     return null
   }
 
@@ -398,7 +490,7 @@ function buildCandidate(email: EmailMessage, payload: GeminiParseResponse): Pars
   const jobUrl = sanitizeString(payload.jobUrl) ?? inferUrl(text)
   const notes = sanitizeString(payload.notes) ?? `${classification} parsed from email.`
 
-  if (!company || !role || !isMeaningfulRole(role) || confidence < MIN_CONFIDENCE) {
+  if (!isMeaningfulCompany(company) || !role || !isMeaningfulRole(role) || confidence < MIN_CONFIDENCE) {
     return null
   }
 
@@ -451,7 +543,7 @@ function buildHeuristicCandidate(email: EmailMessage): ParsedApplication | null 
   const platform = inferPlatform(text)
   const confidence = Math.min(0.99, PARSER_FALLBACK_CONFIDENCE + (company ? 0.08 : 0) + (role ? 0.08 : 0) + (platform ? 0.04 : 0) + (inferUrl(text) ? 0.05 : 0))
 
-  if (!company || !role || !isMeaningfulRole(role) || confidence < MIN_CONFIDENCE) {
+  if (!isMeaningfulCompany(company) || !role || !isMeaningfulRole(role) || confidence < MIN_CONFIDENCE) {
     return null
   }
 

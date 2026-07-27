@@ -1,9 +1,20 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 import { toast } from "sonner"
-import { CheckCircle2, CircleAlert, Inbox, Loader2, Sparkles } from "lucide-react"
+import {
+  CheckCircle2,
+  CircleAlert,
+  Inbox,
+  Loader2,
+  RefreshCw,
+  Settings2,
+  Sparkles,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react"
 
 import { Button } from "@client/components/ui/button"
 import { EmptyState } from "@client/components/ui/empty-state"
@@ -16,55 +27,144 @@ import {
   PremiumCardTitle,
 } from "@client/components/ui/premium-card"
 import { StatusBadge } from "@client/features/dashboard/status-badge"
-import type { CombinedImportPreview, ParsedApplication, ProviderPreview } from "@shared/import-types"
+import { scanMailboxes } from "@/app/import/actions"
+import type { ConfigCheck } from "@server/config/health"
+import type {
+  CombinedImportPreview,
+  ParsedApplication,
+  ProviderPreview,
+} from "@shared/import-types"
 
-function providerHeadline(preview: ProviderPreview): string {
-  if (preview.status === "not-connected") return `Connect ${preview.label}`
-  if (preview.status === "error") return `${preview.label} could not be reached`
-  return `${preview.label} needs your permission`
-}
+/** Headline, detail and the action that resolves it, per provider state. */
+function describe(preview: ProviderPreview): { title: string; detail: string; fixable: boolean } {
+  const signIn = preview.label === "Gmail" ? "Google" : "Microsoft"
 
-function providerDetail(preview: ProviderPreview): string {
-  if (preview.status === "not-connected") {
-    return `Sign in with ${preview.label === "Gmail" ? "Google" : "Microsoft"} to scan this mailbox for applications.`
+  switch (preview.status) {
+    case "not-configured":
+      return {
+        title: `${preview.label} is not set up`,
+        detail: preview.message ?? "",
+        fixable: false,
+      }
+    case "not-connected":
+      return {
+        title: `Connect ${preview.label}`,
+        detail: `Sign in with ${signIn} to scan this mailbox for applications.`,
+        fixable: true,
+      }
+    case "reauth-required":
+      return {
+        title: `${preview.label} connection expired`,
+        detail: preview.message ?? `Reconnect ${signIn} to resume importing.`,
+        fixable: true,
+      }
+    case "permission-required":
+      return {
+        title: `${preview.label} needs permission`,
+        detail: preview.message ?? "",
+        fixable: true,
+      }
+    case "error":
+      return {
+        title: `${preview.label} could not be read`,
+        detail: preview.message ?? "",
+        fixable: true,
+      }
+    default:
+      return { title: preview.label, detail: "", fixable: false }
   }
-  return preview.message ?? ""
 }
 
-/** One notice per mailbox that is not ready, so a working provider is never
- *  hidden behind a broken one. */
 function ProviderNotice({ preview }: { preview: ProviderPreview }) {
+  const { title, detail, fixable } = describe(preview)
+  const blocked = preview.status === "not-configured"
+
   return (
     <div className="flex items-start gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] p-4">
-      <CircleAlert className="mt-0.5 size-5 shrink-0 text-[#ffb547]" />
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-white">{providerHeadline(preview)}</p>
-        <p className="mt-1 text-sm text-[#9fa5b5]">{providerDetail(preview)}</p>
+      {blocked ? (
+        <TriangleAlert className="mt-0.5 size-5 shrink-0 text-[#ff5a6a]" />
+      ) : (
+        <CircleAlert className="mt-0.5 size-5 shrink-0 text-[#ffb547]" />
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-white">{title}</p>
+        <p className="mt-1 text-sm text-[#9fa5b5]">{detail}</p>
+        {fixable && (
+          <Button
+            variant="glass"
+            size="sm"
+            className="mt-3"
+            render={<Link href="/settings" />}
+          >
+            <Settings2 className="size-4" />
+            {preview.status === "not-connected" ? "Connect" : "Reconnect"}
+          </Button>
+        )}
       </div>
     </div>
   )
 }
 
-export function ImportManager({ preview }: { preview: CombinedImportPreview }) {
+export function ImportManager({
+  initialState,
+  configProblems,
+  junkCount,
+}: {
+  initialState: CombinedImportPreview
+  configProblems: ConfigCheck[]
+  junkCount: number
+}) {
   const router = useRouter()
+  const [state, setState] = useState(initialState)
+  const [hasScanned, setHasScanned] = useState(false)
+  const [isScanning, startScan] = useTransition()
   const [isImporting, setIsImporting] = useState(false)
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const [editing, setEditing] = useState<Record<string, boolean>>({})
   const [overrides, setOverrides] = useState<Record<string, Partial<ParsedApplication>>>({})
-  const [applications, setApplications] = useState<ParsedApplication[]>(preview.applications)
+  const [applications, setApplications] = useState<ParsedApplication[]>([])
 
   const selectedApps = useMemo(
     () => applications.filter((app) => selected[app.originalEmailId] !== false),
     [applications, selected],
   )
 
-  const unavailable = preview.providers.filter((item) => item.status !== "connected")
-  const connected = preview.providers.filter((item) => item.status === "connected")
+  const ready = state.providers.filter((p) => p.status === "idle" || p.status === "connected")
+  const blocked = state.providers.filter((p) => p.status !== "idle" && p.status !== "connected")
+  const scans = state.providers.map((p) => p.scan).filter(Boolean)
+  const totals = scans.reduce(
+    (sum, scan) => ({
+      scanned: sum.scanned + (scan?.scanned ?? 0),
+      matched: sum.matched + (scan?.matched ?? 0),
+      duplicates: sum.duplicates + (scan?.duplicates ?? 0),
+    }),
+    { scanned: 0, matched: 0, duplicates: 0 },
+  )
+
+  const runScan = () =>
+    startScan(async () => {
+      try {
+        const result = await scanMailboxes()
+        setState(result)
+        setApplications(result.applications)
+        setSelected({})
+        setHasScanned(true)
+
+        const found = result.applications.length
+        toast[found > 0 ? "success" : "info"](
+          found > 0
+            ? `Found ${found} new application${found === 1 ? "" : "s"}`
+            : "No new applications found",
+        )
+      } catch (error) {
+        console.error(error)
+        toast.error("Scan failed. Please try again.")
+      }
+    })
 
   const toggle = (id: string) => setSelected((current) => ({ ...current, [id]: current[id] === false }))
-  const selectAll = () => setSelected(Object.fromEntries(applications.map((app) => [app.originalEmailId, true])))
+  const selectAll = () => setSelected(Object.fromEntries(applications.map((a) => [a.originalEmailId, true])))
   const clearAll = () => setSelected({})
-
   const toggleEdit = (id: string) => setEditing((c) => ({ ...c, [id]: !c[id] }))
   const applyOverride = (id: string, patch: Partial<ParsedApplication>) =>
     setOverrides((c) => ({ ...c, [id]: { ...(c[id] ?? {}), ...patch } }))
@@ -82,8 +182,6 @@ export function ImportManager({ preview }: { preview: CombinedImportPreview }) {
 
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        // Surface the server's reason instead of failing silently, which is
-        // what made a rejected import look like nothing had happened.
         toast.error(data.error ?? "Import failed. Please try again.")
         return 0
       }
@@ -104,7 +202,6 @@ export function ImportManager({ preview }: { preview: CombinedImportPreview }) {
         toast.info(`Already imported — skipped ${skipped}`)
       }
 
-      // Refresh so the dashboard and applications list pick the new rows up.
       router.refresh()
       return imported
     } catch (error) {
@@ -118,10 +215,8 @@ export function ImportManager({ preview }: { preview: CombinedImportPreview }) {
 
   const importSelected = () =>
     importApplications(selectedApps.map((a) => ({ ...a, ...overrides[a.originalEmailId] })))
-
   const importAll = () =>
     importApplications(applications.map((a) => ({ ...a, ...overrides[a.originalEmailId] })))
-
   const ignoreApp = (id: string) => {
     setApplications((current) => current.filter((a) => a.originalEmailId !== id))
     setSelected((s) => ({ ...s, [id]: false }))
@@ -129,50 +224,100 @@ export function ImportManager({ preview }: { preview: CombinedImportPreview }) {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div className="mb-2">
-        <p className="text-sm text-[#6e7386]">Import</p>
-        <h1 className="mt-3 text-4xl font-medium tracking-[-0.03em] text-white sm:text-5xl">
-          Import applications
-        </h1>
-        <p className="mt-3 max-w-xl text-base text-[#9fa5b5]">
-          {connected.length > 0
-            ? `Scanning ${connected.map((p) => p.label).join(" and ")}. Only job-related mail is shown — everything else is discarded.`
-            : "Connect a mailbox and ApplyHQ will find your applications automatically."}
-        </p>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <p className="text-sm text-[#6e7386]">Import</p>
+          <h1 className="mt-3 text-4xl font-medium tracking-[-0.03em] text-white sm:text-5xl">
+            Import applications
+          </h1>
+          <p className="mt-3 max-w-xl text-base text-[#9fa5b5]">
+            {ready.length > 0
+              ? `Scan ${ready.map((p) => p.label).join(" and ")} for job-related mail. Nothing is saved until you choose it.`
+              : "Connect a mailbox and ApplyHQ will find your applications automatically."}
+          </p>
+        </div>
+        {ready.length > 0 && (
+          <Button onClick={runScan} disabled={isScanning}>
+            {isScanning ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+            {isScanning ? "Scanning…" : hasScanned ? "Scan again" : "Scan mailbox"}
+          </Button>
+        )}
       </div>
 
-      {unavailable.length > 0 && (
+      {/* Configuration problems come first: nothing below works without them. */}
+      {configProblems.map((problem) => (
+        <div
+          key={problem.key}
+          className="flex items-start gap-3 rounded-2xl border border-[#ffb547]/20 bg-[#ffb547]/[0.06] p-4"
+        >
+          <TriangleAlert className="mt-0.5 size-5 shrink-0 text-[#ffb547]" />
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-white">{problem.label} is not configured</p>
+            <p className="mt-1 text-sm text-[#9fa5b5]">{problem.impact}</p>
+            <p className="mt-1 text-xs text-[#6e7386]">{problem.remedy}</p>
+          </div>
+        </div>
+      ))}
+
+      {junkCount > 0 && (
+        <div className="flex items-start gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] p-4">
+          <Trash2 className="mt-0.5 size-5 shrink-0 text-[#9fa5b5]" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-white">
+              {junkCount} unparsed application{junkCount === 1 ? "" : "s"} from an earlier import
+            </p>
+            <p className="mt-1 text-sm text-[#9fa5b5]">
+              These were saved as &ldquo;Unknown&rdquo; before the parser could reject them. They
+              clutter your pipeline and skew the dashboard.
+            </p>
+            <Button variant="glass" size="sm" className="mt-3" render={<Link href="/settings#cleanup" />}>
+              Review and remove
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {blocked.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2">
-          {unavailable.map((item) => (
+          {blocked.map((item) => (
             <ProviderNotice key={item.provider} preview={item} />
           ))}
         </div>
       )}
 
-      {connected.length > 0 && (
+      {hasScanned && (
         <PremiumCard>
           <PremiumCardHeader className="flex flex-col gap-4 border-b border-white/[0.06] pb-6 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <PremiumCardTitle>Parsed applications ({applications.length})</PremiumCardTitle>
+              <PremiumCardTitle>
+                {applications.length} new application{applications.length === 1 ? "" : "s"}
+              </PremiumCardTitle>
+              {/* Without these numbers "0 found" is indistinguishable from a
+                  mailbox that was never read. */}
               <PremiumCardDescription className="mt-1">
-                Review before saving. Edit anything the parser got wrong.
+                Read {totals.scanned} message{totals.scanned === 1 ? "" : "s"} ·{" "}
+                {totals.matched} job-related · {totals.scanned - totals.matched} not job-related
+                {totals.duplicates > 0 && ` · ${totals.duplicates} already saved`}
+                {!state.aiEnabled && " · keyword parser (no Gemini key)"}
               </PremiumCardDescription>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="glass" size="sm" onClick={selectAll} disabled={applications.length === 0}>
-                Select all
-              </Button>
-              <Button variant="glass" size="sm" onClick={clearAll} disabled={applications.length === 0}>
-                Clear
-              </Button>
-              <Button size="sm" onClick={importSelected} disabled={isImporting || selectedApps.length === 0}>
-                {isImporting && <Loader2 className="animate-spin" />}
-                Import {selectedApps.length > 0 ? selectedApps.length : ""}
-              </Button>
-              <Button variant="glass" size="sm" onClick={importAll} disabled={isImporting || applications.length === 0}>
-                Import all
-              </Button>
-            </div>
+            {applications.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="glass" size="sm" onClick={selectAll}>
+                  Select all
+                </Button>
+                <Button variant="glass" size="sm" onClick={clearAll}>
+                  Clear
+                </Button>
+                <Button size="sm" onClick={importSelected} disabled={isImporting || selectedApps.length === 0}>
+                  {isImporting && <Loader2 className="animate-spin" />}
+                  Import {selectedApps.length > 0 ? selectedApps.length : ""}
+                </Button>
+                <Button variant="glass" size="sm" onClick={importAll} disabled={isImporting}>
+                  Import all
+                </Button>
+              </div>
+            )}
           </PremiumCardHeader>
 
           <PremiumCardContent className="space-y-3 pt-6">
@@ -258,12 +403,7 @@ export function ImportManager({ preview }: { preview: CombinedImportPreview }) {
                           <div className="flex gap-2">
                             <dt className="text-[#6e7386]">Job URL</dt>
                             <dd>
-                              <a
-                                className="text-[#9fa5ff] underline"
-                                href={edited.jobUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
+                              <a className="text-[#9fa5ff] underline" href={edited.jobUrl} target="_blank" rel="noreferrer">
                                 Open
                               </a>
                             </dd>
@@ -280,15 +420,35 @@ export function ImportManager({ preview }: { preview: CombinedImportPreview }) {
               <EmptyState
                 icon={Inbox}
                 title="Nothing new to import"
-                description="Every job application found in your mailbox has already been saved. New mail will show up here."
-                action={
-                  <Button variant="glass" size="sm" onClick={() => router.refresh()}>
-                    <Sparkles className="text-[#c50eff]" />
-                    Scan again
-                  </Button>
+                description={
+                  totals.scanned === 0
+                    ? "No messages were read. Check that the mailbox is connected."
+                    : state.aiEnabled
+                      ? `Read ${totals.scanned} messages and none were new job applications.`
+                      : `Read ${totals.scanned} messages. Without a Gemini key only obvious matches are found — add one to catch the rest.`
                 }
               />
             )}
+          </PremiumCardContent>
+        </PremiumCard>
+      )}
+
+      {!hasScanned && ready.length > 0 && (
+        <PremiumCard>
+          <PremiumCardContent className="py-4">
+            <EmptyState
+              icon={Sparkles}
+              title="Ready to scan"
+              description={`ApplyHQ will read the most recent messages in ${ready
+                .map((p) => p.label)
+                .join(" and ")}, keep the job-related ones, and show them here for review.`}
+              action={
+                <Button onClick={runScan} disabled={isScanning}>
+                  {isScanning ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                  {isScanning ? "Scanning…" : "Scan mailbox"}
+                </Button>
+              }
+            />
           </PremiumCardContent>
         </PremiumCard>
       )}

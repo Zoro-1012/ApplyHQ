@@ -1,3 +1,4 @@
+import { geminiConfigured, googleConfigured, microsoftConfigured } from "@server/config/health"
 import { prisma } from "@server/db/client"
 import { fetchGmailMessages } from "@server/integrations/gmail/service"
 import type { GmailEmail } from "@server/integrations/gmail/types"
@@ -55,119 +56,236 @@ async function mapWithConcurrency<T, R>(
   return results
 }
 
+/**
+ * True when the provider says the grant itself is dead.
+ *
+ * Google answers `invalid_grant` once a refresh token is revoked or expires,
+ * which no amount of retrying fixes — the user has to consent again. Treating
+ * it as a generic failure produced "Gmail could not be reached", which reads
+ * like an outage and gives no idea what to do.
+ */
+function isExpiredGrant(error: unknown): boolean {
+  const text = String(
+    (error as { response?: { data?: { error?: string } } })?.response?.data?.error ??
+      (error as Error)?.message ??
+      error,
+  ).toLowerCase()
+
+  return (
+    text.includes("invalid_grant") ||
+    text.includes("invalid_token") ||
+    text.includes("token has been expired or revoked")
+  )
+}
+
 export class ImportService {
   /**
-   * Previews both mailboxes.
+   * Reports connection state without touching either mailbox.
    *
-   * Each provider reports its own status so a working Gmail connection is
-   * never hidden by a missing Outlook one, and the parsed results are merged
-   * into a single list for the UI.
+   * Scanning used to happen on every page load, which made /import slow, burnt
+   * Gemini quota on every refresh, and hammered the provider APIs. The page
+   * now loads instantly and the user asks for a scan when they want one.
    */
-  async getImportPreview(userId: string): Promise<CombinedImportPreview> {
+  async getConnectionState(userId: string): Promise<CombinedImportPreview> {
     const [gmail, outlook] = await Promise.all([
-      this.getGmailPreview(userId),
-      this.getOutlookPreview(userId),
+      this.getGmailState(userId),
+      this.getOutlookState(userId),
     ])
 
-    const providers = [gmail, outlook]
-    const applications = [...gmail.applications, ...outlook.applications]
-
-    // One connected mailbox is enough for the page to be useful.
-    const status: ImportStatus = providers.some((p) => p.status === IMPORT_STATUS.connected)
-      ? IMPORT_STATUS.connected
-      : (providers.find((p) => p.status === IMPORT_STATUS.error)?.status ??
-        providers.find((p) => p.status === IMPORT_STATUS.permissionRequired)?.status ??
-        IMPORT_STATUS.notConnected)
-
-    return { status, providers, applications }
+    return this.combine([gmail, outlook], [])
   }
 
-  private async getGmailPreview(userId: string): Promise<ProviderPreview> {
+  /** Reads both mailboxes and parses what it finds. */
+  async scanMailboxes(userId: string): Promise<CombinedImportPreview> {
+    const [gmail, outlook] = await Promise.all([
+      this.scanProvider(userId, await this.getGmailState(userId)),
+      this.scanProvider(userId, await this.getOutlookState(userId)),
+    ])
+
+    return this.combine([gmail, outlook], [...gmail.applications, ...outlook.applications])
+  }
+
+  private combine(providers: ProviderPreview[], applications: ParsedApplication[]): CombinedImportPreview {
+    // One usable mailbox is enough for the page to be worth showing. Otherwise
+    // surface the most actionable problem rather than an arbitrary one.
+    const priority: ImportStatus[] = [
+      IMPORT_STATUS.connected,
+      IMPORT_STATUS.idle,
+      IMPORT_STATUS.reauthRequired,
+      IMPORT_STATUS.permissionRequired,
+      IMPORT_STATUS.error,
+      IMPORT_STATUS.notConnected,
+      IMPORT_STATUS.notConfigured,
+    ]
+
+    const status =
+      priority.find((candidate) => providers.some((provider) => provider.status === candidate)) ??
+      IMPORT_STATUS.notConnected
+
+    return { status, providers, applications, aiEnabled: geminiConfigured() }
+  }
+
+  private async getGmailState(userId: string): Promise<ProviderPreview> {
     const base = { provider: "gmail" as const, label: "Gmail" as const, applications: [], emails: [] }
+
+    if (!googleConfigured()) {
+      return {
+        ...base,
+        status: IMPORT_STATUS.notConfigured,
+        message: "Google OAuth credentials are missing. Add AUTH_GOOGLE_ID and AUTH_GOOGLE_SECRET to .env.local.",
+      }
+    }
 
     const account = await prisma.account.findFirst({
       where: { userId, provider: "google" },
       select: { access_token: true, refresh_token: true, expires_at: true, scope: true },
     })
 
-    if (!account) {
-      return { ...base, status: IMPORT_STATUS.notConnected }
-    }
+    if (!account) return { ...base, status: IMPORT_STATUS.notConnected }
 
     if (!account.access_token && !account.refresh_token) {
-      return { ...base, status: IMPORT_STATUS.permissionRequired, message: "Your Google account has no reusable access token. Sign in with Google again." }
+      return {
+        ...base,
+        status: IMPORT_STATUS.reauthRequired,
+        message: "Your Google account has no reusable token. Reconnect to continue.",
+      }
     }
 
     if (!account.scope?.includes("gmail.readonly")) {
-      return { ...base, status: IMPORT_STATUS.permissionRequired, message: "Gmail read permission has not been granted. Sign in with Google again and approve Gmail access." }
+      return {
+        ...base,
+        status: IMPORT_STATUS.permissionRequired,
+        message: "Gmail read permission was not granted. Reconnect and approve Gmail access.",
+      }
     }
 
-    try {
-      const messages = await fetchGmailMessages({
-        accessToken: account.access_token ?? "",
-        refreshToken: account.refresh_token,
-        expiresAt: account.expires_at ? account.expires_at * 1_000 : null,
-      })
-
-      const parsed = await this.parseEmails(messages.map((message) => toEmailMessage(message, "gmail")))
-      // Hide anything already imported so the preview only ever offers new work.
-      const applications = await this.withoutDuplicates(userId, parsed)
-
-      return { ...base, status: IMPORT_STATUS.connected, applications }
-    } catch (error) {
-      console.error("Gmail import failed", error)
-      return { ...base, status: IMPORT_STATUS.error, message: "Gmail could not be read. Reconnect Google and confirm Gmail read access, then try again." }
-    }
+    return { ...base, status: IMPORT_STATUS.idle }
   }
 
-  private async getOutlookPreview(userId: string): Promise<ProviderPreview> {
+  private async getOutlookState(userId: string): Promise<ProviderPreview> {
     const base = { provider: "outlook" as const, label: "Outlook" as const, applications: [], emails: [] }
+
+    if (!microsoftConfigured()) {
+      return {
+        ...base,
+        status: IMPORT_STATUS.notConfigured,
+        message:
+          "Microsoft OAuth credentials are missing, so sign-in would fail with AADSTS900144. Add AUTH_MICROSOFT_ID and AUTH_MICROSOFT_SECRET to .env.local.",
+      }
+    }
 
     const account = await prisma.account.findFirst({
       where: { userId, provider: "azure-ad" },
       select: { id: true, access_token: true, refresh_token: true, expires_at: true, scope: true },
     })
 
-    if (!account) {
-      return { ...base, status: IMPORT_STATUS.notConnected }
-    }
+    if (!account) return { ...base, status: IMPORT_STATUS.notConnected }
 
     if (!account.access_token && !account.refresh_token) {
-      return { ...base, status: IMPORT_STATUS.permissionRequired, message: "Your Microsoft account has no reusable access token. Sign in with Microsoft again." }
+      return {
+        ...base,
+        status: IMPORT_STATUS.reauthRequired,
+        message: "Your Microsoft account has no reusable token. Reconnect to continue.",
+      }
     }
 
     if (account.scope && !account.scope.toLowerCase().includes("mail.read")) {
-      return { ...base, status: IMPORT_STATUS.permissionRequired, message: "Mail read permission has not been granted. Sign in with Microsoft again and approve mail access." }
+      return {
+        ...base,
+        status: IMPORT_STATUS.permissionRequired,
+        message: "Mail read permission was not granted. Reconnect and approve mail access.",
+      }
     }
+
+    return { ...base, status: IMPORT_STATUS.idle }
+  }
+
+  /** Scans one mailbox, but only when its state says it is ready. */
+  private async scanProvider(userId: string, state: ProviderPreview): Promise<ProviderPreview> {
+    if (state.status !== IMPORT_STATUS.idle) return state
 
     try {
-      const { emails, refreshed } = await fetchOutlookMessages({
-        accessToken: account.access_token ?? "",
-        refreshToken: account.refresh_token,
-        expiresAt: account.expires_at ? account.expires_at * 1_000 : null,
-      })
+      const emails =
+        state.provider === "gmail"
+          ? await this.readGmail(userId)
+          : await this.readOutlook(userId)
 
-      // Graph tokens last about an hour, so a refresh is stored rather than
-      // discarded; otherwise every visit would refresh again.
-      if (refreshed) {
-        await prisma.account.update({
-          where: { id: account.id },
-          data: {
-            access_token: refreshed.accessToken,
-            refresh_token: refreshed.refreshToken ?? account.refresh_token,
-            expires_at: Math.floor(refreshed.expiresAt / 1000),
-          },
-        })
-      }
-
-      const parsed = await this.parseEmails(emails.map((email) => toEmailMessage(email, "outlook")))
+      const parsed = await this.parseEmails(emails)
+      // Hide anything already imported so the preview only offers new work.
       const applications = await this.withoutDuplicates(userId, parsed)
 
-      return { ...base, status: IMPORT_STATUS.connected, applications }
+      return {
+        ...state,
+        status: IMPORT_STATUS.connected,
+        applications,
+        scan: {
+          scanned: emails.length,
+          matched: parsed.length,
+          rejected: emails.length - parsed.length,
+          duplicates: parsed.length - applications.length,
+          aiEnabled: geminiConfigured(),
+        },
+      }
     } catch (error) {
-      console.error("Outlook import failed", error)
-      return { ...base, status: IMPORT_STATUS.error, message: "Outlook could not be read. Reconnect Microsoft and confirm mail read access, then try again." }
+      console.error(`${state.label} scan failed`, error)
+
+      if (isExpiredGrant(error)) {
+        return {
+          ...state,
+          status: IMPORT_STATUS.reauthRequired,
+          message: `Your ${state.label} connection expired or was revoked. Reconnect to resume importing.`,
+        }
+      }
+
+      return {
+        ...state,
+        status: IMPORT_STATUS.error,
+        message: `${state.label} could not be read. Check your connection and try again.`,
+      }
     }
+  }
+
+  private async readGmail(userId: string): Promise<EmailMessage[]> {
+    const account = await prisma.account.findFirst({
+      where: { userId, provider: "google" },
+      select: { access_token: true, refresh_token: true, expires_at: true },
+    })
+
+    const messages = await fetchGmailMessages({
+      accessToken: account?.access_token ?? "",
+      refreshToken: account?.refresh_token,
+      expiresAt: account?.expires_at ? account.expires_at * 1_000 : null,
+    })
+
+    return messages.map((message) => toEmailMessage(message, "gmail"))
+  }
+
+  private async readOutlook(userId: string): Promise<EmailMessage[]> {
+    const account = await prisma.account.findFirst({
+      where: { userId, provider: "azure-ad" },
+      select: { id: true, access_token: true, refresh_token: true, expires_at: true },
+    })
+
+    const { emails, refreshed } = await fetchOutlookMessages({
+      accessToken: account?.access_token ?? "",
+      refreshToken: account?.refresh_token,
+      expiresAt: account?.expires_at ? account.expires_at * 1_000 : null,
+    })
+
+    // Graph tokens last about an hour and nothing refreshes them for us, so a
+    // refresh is stored rather than discarded.
+    if (refreshed && account) {
+      await prisma.account.update({
+        where: { id: account.id },
+        data: {
+          access_token: refreshed.accessToken,
+          refresh_token: refreshed.refreshToken ?? account.refresh_token,
+          expires_at: Math.floor(refreshed.expiresAt / 1000),
+        },
+      })
+    }
+
+    return emails.map((email) => toEmailMessage(email, "outlook"))
   }
 
   /**

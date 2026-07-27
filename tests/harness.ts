@@ -30,6 +30,21 @@ export function suite(name: string, body: () => void): void {
   console.log(`${status.padEnd(5)} ${name}`)
 }
 
+const pending: Array<() => Promise<void>> = []
+
+/** Registers a suite that needs to await something. Run by `runAsyncSuites`. */
+export function suiteAsync(name: string, body: () => Promise<void>): void {
+  pending.push(async () => {
+    const before = failed
+    await body()
+    console.log(`${(failed === before ? "ok" : "FAIL").padEnd(5)} ${name}`)
+  })
+}
+
+export async function runAsyncSuites(): Promise<void> {
+  for (const run of pending) await run()
+}
+
 export function report(): void {
   if (failures.length) {
     console.log(`\n${failures.length} failure${failures.length === 1 ? "" : "s"}:`)

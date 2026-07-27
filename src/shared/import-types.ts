@@ -37,7 +37,33 @@ export interface ImportPreviewItem extends ParsedApplication {
   selected: boolean
 }
 
-export type ImportStatus = "connected" | "not-connected" | "permission-required" | "error"
+export type ImportStatus =
+  | "connected"
+  | "not-connected"
+  /** Credentials for this provider are missing from the environment. */
+  | "not-configured"
+  /** Connected once, but the grant expired or was revoked. Needs a re-consent. */
+  | "reauth-required"
+  | "permission-required"
+  | "error"
+  /** Connected and ready, but no scan has been run in this session. */
+  | "idle"
+
+/**
+ * What a scan actually did.
+ *
+ * Without this the import page could only say "0 applications", which looks
+ * identical whether nothing was scanned, nothing matched, or the AI parser was
+ * never configured in the first place.
+ */
+export interface ScanDiagnostics {
+  scanned: number
+  matched: number
+  rejected: number
+  duplicates: number
+  /** False when GEMINI_API_KEY is missing and the keyword fallback ran instead. */
+  aiEnabled: boolean
+}
 
 export interface ImportResult {
   status: ImportStatus
@@ -51,6 +77,7 @@ export interface ImportResult {
 export interface ProviderPreview extends ImportResult {
   provider: ImportProvider
   label: ProviderSource
+  scan?: ScanDiagnostics
 }
 
 /** Every mailbox, plus the merged list the UI renders. */
@@ -58,6 +85,7 @@ export interface CombinedImportPreview {
   status: ImportStatus
   providers: ProviderPreview[]
   applications: ParsedApplication[]
+  aiEnabled: boolean
 }
 
 export interface ParserResponse {
