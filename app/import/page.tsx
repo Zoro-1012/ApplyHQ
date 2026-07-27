@@ -10,6 +10,6 @@ export default async function ImportPage() {
     return <div className="mx-auto max-w-3xl py-24 text-center">Please sign in to import applications.</div>
   }
 
-  const gmail = await importService.getImportPreview(session.user.id)
-  return <ImportManager gmail={gmail} />
+  const preview = await importService.getImportPreview(session.user.id)
+  return <ImportManager preview={preview} />
 }

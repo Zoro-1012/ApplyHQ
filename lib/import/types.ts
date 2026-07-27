@@ -46,6 +46,20 @@ export interface ImportResult {
   message?: string
 }
 
+/** One mailbox's outcome. Each provider reports independently so a working
+ *  connection is never hidden by a broken one. */
+export interface ProviderPreview extends ImportResult {
+  provider: ImportProvider
+  label: ProviderSource
+}
+
+/** Every mailbox, plus the merged list the UI renders. */
+export interface CombinedImportPreview {
+  status: ImportStatus
+  providers: ProviderPreview[]
+  applications: ParsedApplication[]
+}
+
 export interface ParserResponse {
   classification?: string | null
   company?: string | null

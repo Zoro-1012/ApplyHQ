@@ -3,28 +3,71 @@
 import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { CheckCircle2, CircleAlert } from "lucide-react"
-import type { ImportResult, ParsedApplication } from "@/lib/import/types"
+import { CheckCircle2, CircleAlert, Inbox, Loader2, Sparkles } from "lucide-react"
 
-export function ImportManager({ gmail }: { gmail: ImportResult }) {
+import { Button } from "@/components/ui/button"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Input } from "@/components/ui/input"
+import {
+  PremiumCard,
+  PremiumCardContent,
+  PremiumCardDescription,
+  PremiumCardHeader,
+  PremiumCardTitle,
+} from "@/components/ui/premium-card"
+import { StatusBadge } from "@/features/dashboard/status-badge"
+import type { CombinedImportPreview, ParsedApplication, ProviderPreview } from "@/lib/import/types"
+
+function providerHeadline(preview: ProviderPreview): string {
+  if (preview.status === "not-connected") return `Connect ${preview.label}`
+  if (preview.status === "error") return `${preview.label} could not be reached`
+  return `${preview.label} needs your permission`
+}
+
+function providerDetail(preview: ProviderPreview): string {
+  if (preview.status === "not-connected") {
+    return `Sign in with ${preview.label === "Gmail" ? "Google" : "Microsoft"} to scan this mailbox for applications.`
+  }
+  return preview.message ?? ""
+}
+
+/** One notice per mailbox that is not ready, so a working provider is never
+ *  hidden behind a broken one. */
+function ProviderNotice({ preview }: { preview: ProviderPreview }) {
+  return (
+    <div className="flex items-start gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] p-4">
+      <CircleAlert className="mt-0.5 size-5 shrink-0 text-[#ffb547]" />
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-white">{providerHeadline(preview)}</p>
+        <p className="mt-1 text-sm text-[#9fa5b5]">{providerDetail(preview)}</p>
+      </div>
+    </div>
+  )
+}
+
+export function ImportManager({ preview }: { preview: CombinedImportPreview }) {
   const router = useRouter()
   const [isImporting, setIsImporting] = useState(false)
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const [editing, setEditing] = useState<Record<string, boolean>>({})
   const [overrides, setOverrides] = useState<Record<string, Partial<ParsedApplication>>>({})
-  const [localApps, setLocalApps] = useState<ParsedApplication[]>(gmail.status === "connected" ? gmail.applications : [])
+  const [applications, setApplications] = useState<ParsedApplication[]>(preview.applications)
 
-  const applications = localApps
-  const selectedApps = useMemo(() => applications.filter((app) => selected[app.originalEmailId] !== false), [applications, selected])
+  const selectedApps = useMemo(
+    () => applications.filter((app) => selected[app.originalEmailId] !== false),
+    [applications, selected],
+  )
+
+  const unavailable = preview.providers.filter((item) => item.status !== "connected")
+  const connected = preview.providers.filter((item) => item.status === "connected")
 
   const toggle = (id: string) => setSelected((current) => ({ ...current, [id]: current[id] === false }))
   const selectAll = () => setSelected(Object.fromEntries(applications.map((app) => [app.originalEmailId, true])))
   const clearAll = () => setSelected({})
 
   const toggleEdit = (id: string) => setEditing((c) => ({ ...c, [id]: !c[id] }))
-  const applyOverride = (id: string, patch: Partial<ParsedApplication>) => setOverrides((c) => ({ ...c, [id]: { ...(c[id] ?? {}), ...patch } }))
+  const applyOverride = (id: string, patch: Partial<ParsedApplication>) =>
+    setOverrides((c) => ({ ...c, [id]: { ...(c[id] ?? {}), ...patch } }))
 
   async function importApplications(apps: ParsedApplication[]) {
     if (!apps.length || isImporting) return 0
@@ -49,7 +92,7 @@ export function ImportManager({ gmail }: { gmail: ImportResult }) {
       const skipped: number = data.skipped ?? 0
 
       const ids = new Set(apps.map((a) => a.originalEmailId))
-      setLocalApps((current) => current.filter((a) => !ids.has(a.originalEmailId)))
+      setApplications((current) => current.filter((a) => !ids.has(a.originalEmailId)))
       setSelected((s) => Object.fromEntries(Object.entries(s).filter(([k]) => !ids.has(k))))
 
       if (imported > 0) {
@@ -73,124 +116,211 @@ export function ImportManager({ gmail }: { gmail: ImportResult }) {
     }
   }
 
-  const importSelected = async () => {
-    const apps = selectedApps.map((a) => ({ ...a, ...overrides[a.originalEmailId] }))
-    await importApplications(apps)
-  }
+  const importSelected = () =>
+    importApplications(selectedApps.map((a) => ({ ...a, ...overrides[a.originalEmailId] })))
 
-  const importAll = async () => {
-    const apps = applications.map((a) => ({ ...a, ...overrides[a.originalEmailId] }))
-    await importApplications(apps)
-  }
+  const importAll = () =>
+    importApplications(applications.map((a) => ({ ...a, ...overrides[a.originalEmailId] })))
 
   const ignoreApp = (id: string) => {
-    setLocalApps((current) => current.filter((a) => a.originalEmailId !== id))
+    setApplications((current) => current.filter((a) => a.originalEmailId !== id))
     setSelected((s) => ({ ...s, [id]: false }))
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 py-8">
-      <div>
-        <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">Import</p>
-        <h1 className="text-3xl font-semibold tracking-[-0.035em]">Import applications from Gmail</h1>
-        <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">Showing parsed job applications only. Non-job emails were discarded.</p>
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="mb-2">
+        <p className="text-sm text-[#6e7386]">Import</p>
+        <h1 className="mt-3 text-4xl font-medium tracking-[-0.03em] text-white sm:text-5xl">
+          Import applications
+        </h1>
+        <p className="mt-3 max-w-xl text-base text-[#9fa5b5]">
+          {connected.length > 0
+            ? `Scanning ${connected.map((p) => p.label).join(" and ")}. Only job-related mail is shown — everything else is discarded.`
+            : "Connect a mailbox and ApplyHQ will find your applications automatically."}
+        </p>
       </div>
 
-      {gmail.status === "connected" && (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={selectAll}>Select all</Button>
-          <Button variant="outline" size="sm" onClick={clearAll}>Clear selection</Button>
-          <Button variant="outline" size="sm" onClick={importSelected} disabled={isImporting || selectedApps.length === 0}>{isImporting ? "Importing…" : "Import"}</Button>
-          <Button variant="outline" size="sm" onClick={importAll} disabled={isImporting || applications.length === 0}>Import All</Button>
-          <span className="self-center text-sm text-zinc-500">{selectedApps.length} selected</span>
+      {unavailable.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {unavailable.map((item) => (
+            <ProviderNotice key={item.provider} preview={item} />
+          ))}
         </div>
       )}
 
-      {gmail.status !== "connected" ? (
-        <Card className="border-0 bg-white shadow-sm ring-zinc-900/6 dark:bg-zinc-900 dark:ring-white/8">
-          <CardContent className="flex items-start gap-3 py-6">
-            <CircleAlert className="mt-0.5 size-5 shrink-0 text-amber-500" />
+      {connected.length > 0 && (
+        <PremiumCard>
+          <PremiumCardHeader className="flex flex-col gap-4 border-b border-white/[0.06] pb-6 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="font-medium">
-                {gmail.status === "not-connected"
-                  ? "Connect Google to read Gmail"
-                  : gmail.status === "error"
-                    ? "Gmail could not be reached"
-                    : "Gmail needs your permission"}
-              </p>
-              <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-                {gmail.status === "not-connected"
-                  ? "Sign in with Google to connect your account, then return here."
-                  : gmail.message}
-              </p>
+              <PremiumCardTitle>Parsed applications ({applications.length})</PremiumCardTitle>
+              <PremiumCardDescription className="mt-1">
+                Review before saving. Edit anything the parser got wrong.
+              </PremiumCardDescription>
             </div>
-          </CardContent>
-        </Card>
-      ) : (
-        <Card className="border-0 bg-white shadow-sm ring-zinc-900/6 dark:bg-zinc-900 dark:ring-white/8">
-          <CardHeader>
-            <CardTitle>Parsed applications ({applications.length})</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="glass" size="sm" onClick={selectAll} disabled={applications.length === 0}>
+                Select all
+              </Button>
+              <Button variant="glass" size="sm" onClick={clearAll} disabled={applications.length === 0}>
+                Clear
+              </Button>
+              <Button size="sm" onClick={importSelected} disabled={isImporting || selectedApps.length === 0}>
+                {isImporting && <Loader2 className="animate-spin" />}
+                Import {selectedApps.length > 0 ? selectedApps.length : ""}
+              </Button>
+              <Button variant="glass" size="sm" onClick={importAll} disabled={isImporting || applications.length === 0}>
+                Import all
+              </Button>
+            </div>
+          </PremiumCardHeader>
+
+          <PremiumCardContent className="space-y-3 pt-6">
             {applications.map((app) => {
               const id = app.originalEmailId
               const isSelected = selected[id] !== false
               const edited = { ...app, ...(overrides[id] ?? {}) }
 
               return (
-                <div key={id} className="rounded-lg border border-zinc-200 p-4 dark:border-white/10">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">{edited.company} — {edited.role}</p>
-                      <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{edited.platform} · {edited.source} · {edited.emailSubject}</p>
+                <div
+                  key={id}
+                  className={`rounded-2xl border p-4 transition-colors duration-200 ${
+                    isSelected
+                      ? "border-[#471eff]/30 bg-white/[0.04]"
+                      : "border-white/[0.06] bg-white/[0.02]"
+                  }`}
+                >
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <button
+                        type="button"
+                        onClick={() => toggle(id)}
+                        aria-label={`${isSelected ? "Deselect" : "Select"} ${edited.company}`}
+                        aria-pressed={isSelected}
+                        className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors duration-200 ${
+                          isSelected
+                            ? "border-[#471eff] bg-[#471eff] text-white"
+                            : "border-white/[0.16] text-transparent hover:border-white/30"
+                        }`}
+                      >
+                        <CheckCircle2 className="size-3.5" />
+                      </button>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-white">
+                          {edited.company} — {edited.role}
+                        </p>
+                        <p className="mt-1 truncate text-xs text-[#6e7386]">
+                          {edited.platform} · {edited.source} · {edited.emailSubject}
+                        </p>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <div className="text-xs text-zinc-600">{edited.status}</div>
-                      <div className="text-xs text-zinc-500">{edited.appliedDate ?? "-"}</div>
-                      <div className="text-xs text-zinc-500">{edited.deadline ?? "-"}</div>
-                      <div className="text-xs text-zinc-500">Confidence: {(edited.confidenceScore ?? 0).toFixed(2)}</div>
-                      <Button variant="ghost" size="icon-sm" onClick={() => toggle(id)} aria-label={`Toggle ${edited.company} selection`}>
-                        {isSelected ? <CheckCircle2 /> : ""}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={edited.status} />
+                      <span className="text-xs text-[#6e7386] tabular-nums">
+                        {Math.round((edited.confidenceScore ?? 0) * 100)}% sure
+                      </span>
+                      <Button variant="ghost" size="sm" onClick={() => toggleEdit(id)}>
+                        {editing[id] ? "Done" : "Edit"}
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => toggleEdit(id)}>{editing[id] ? "Done" : "Edit"}</Button>
-                      <Button variant="ghost" size="sm" onClick={() => ignoreApp(id)}>Ignore</Button>
-                      <Button variant="default" size="sm" onClick={() => importApplications([edited])}>Import</Button>
+                      <Button variant="ghost" size="sm" onClick={() => ignoreApp(id)}>
+                        Ignore
+                      </Button>
+                      <Button size="sm" disabled={isImporting} onClick={() => importApplications([edited])}>
+                        Import
+                      </Button>
                     </div>
                   </div>
 
-                  <div className="mt-3">
-                    {editing[id] ? (
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                        <input className="input" value={edited.company} onChange={(e) => applyOverride(id, { company: e.target.value })} />
-                        <input className="input" value={edited.role} onChange={(e) => applyOverride(id, { role: e.target.value })} />
-                        <input className="input" value={edited.status} onChange={(e) => applyOverride(id, { status: e.target.value })} />
-                        <input className="input" value={edited.platform} onChange={(e) => applyOverride(id, { platform: e.target.value })} />
-                        <input className="input" value={edited.appliedDate ?? ""} onChange={(e) => applyOverride(id, { appliedDate: e.target.value })} />
-                        <input className="input" value={edited.deadline ?? ""} onChange={(e) => applyOverride(id, { deadline: e.target.value })} />
-                      </div>
-                    ) : (
-                      <details className="mt-3">
-                        <summary className="cursor-pointer text-xs font-medium text-zinc-500">Details</summary>
-                        <div className="mt-2 text-sm text-zinc-600 dark:text-zinc-300 space-y-1">
-                          <div><strong>Location:</strong> {edited.location ?? "-"}</div>
-                          <div><strong>Salary:</strong> {edited.salary ?? "-"}</div>
-                          <div><strong>Interview date:</strong> {edited.interviewDate ?? "-"}</div>
-                          <div><strong>Recruiter email:</strong> {edited.recruiterEmail ?? "-"}</div>
-                          <div><strong>Job URL:</strong> {edited.jobUrl ? <a className="text-primary underline" href={edited.jobUrl} target="_blank" rel="noreferrer">Link</a> : "-"}</div>
-                          <div><strong>Original email (ID):</strong> {edited.originalEmailId}</div>
-                          <div><strong>Notes:</strong> {edited.notes ?? "-"}</div>
-                        </div>
-                      </details>
-                    )}
-                  </div>
+                  {editing[id] ? (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      <Field label="Company" value={edited.company} onChange={(v) => applyOverride(id, { company: v })} />
+                      <Field label="Role" value={edited.role} onChange={(v) => applyOverride(id, { role: v })} />
+                      <Field label="Platform" value={edited.platform} onChange={(v) => applyOverride(id, { platform: v })} />
+                      <Field label="Status" value={edited.status} onChange={(v) => applyOverride(id, { status: v })} />
+                      <Field label="Applied" type="date" value={edited.appliedDate ?? ""} onChange={(v) => applyOverride(id, { appliedDate: v })} />
+                      <Field label="Deadline" type="date" value={edited.deadline ?? ""} onChange={(v) => applyOverride(id, { deadline: v })} />
+                    </div>
+                  ) : (
+                    <details className="mt-3">
+                      <summary className="cursor-pointer text-xs font-medium text-[#6e7386] hover:text-[#9fa5b5]">
+                        Details
+                      </summary>
+                      <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+                        <Detail label="Applied" value={edited.appliedDate} />
+                        <Detail label="Deadline" value={edited.deadline} />
+                        <Detail label="Interview" value={edited.interviewDate} />
+                        <Detail label="Location" value={edited.location} />
+                        <Detail label="Salary" value={edited.salary} />
+                        <Detail label="Recruiter" value={edited.recruiterEmail} />
+                        <Detail label="Notes" value={edited.notes} />
+                        {edited.jobUrl && (
+                          <div className="flex gap-2">
+                            <dt className="text-[#6e7386]">Job URL</dt>
+                            <dd>
+                              <a
+                                className="text-[#9fa5ff] underline"
+                                href={edited.jobUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Open
+                              </a>
+                            </dd>
+                          </div>
+                        )}
+                      </dl>
+                    </details>
+                  )}
                 </div>
               )
             })}
 
-            {applications.length === 0 && <p className="py-8 text-center text-sm text-zinc-500">No parsed job applications were returned from Gmail.</p>}
-          </CardContent>
-        </Card>
+            {applications.length === 0 && (
+              <EmptyState
+                icon={Inbox}
+                title="Nothing new to import"
+                description="Every job application found in your mailbox has already been saved. New mail will show up here."
+                action={
+                  <Button variant="glass" size="sm" onClick={() => router.refresh()}>
+                    <Sparkles className="text-[#c50eff]" />
+                    Scan again
+                  </Button>
+                }
+              />
+            )}
+          </PremiumCardContent>
+        </PremiumCard>
       )}
+    </div>
+  )
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  type = "text",
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  type?: string
+}) {
+  return (
+    <label className="grid gap-1.5 text-xs font-medium text-[#9fa5b5]">
+      {label}
+      <Input type={type} value={value} onChange={(event) => onChange(event.target.value)} />
+    </label>
+  )
+}
+
+function Detail({ label, value }: { label: string; value?: string | null }) {
+  if (!value) return null
+  return (
+    <div className="flex gap-2">
+      <dt className="shrink-0 text-[#6e7386]">{label}</dt>
+      <dd className="min-w-0 truncate text-[#9fa5b5]">{value}</dd>
     </div>
   )
 }

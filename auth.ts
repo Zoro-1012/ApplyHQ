@@ -30,8 +30,16 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     AzureAD({
       clientId: process.env.AUTH_MICROSOFT_ID ?? "",
       clientSecret: process.env.AUTH_MICROSOFT_SECRET ?? "",
-      // `tenantId` isn't recognized by types; pass via `wellKnown` issuer URL when needed.
-      // Keep runtime behavior by allowing extra property through a cast to unknown.
+      tenantId: process.env.AUTH_MICROSOFT_TENANT_ID || "common",
+      authorization: {
+        params: {
+          // Mail.Read is what lets the import pipeline read the mailbox, and
+          // offline_access is what makes the refresh token durable.
+          scope: "openid profile email offline_access Mail.Read",
+        },
+      },
+      // `tenantId` isn't recognized by the provider types; the cast keeps the
+      // runtime behaviour without loosening anything else.
     } as unknown as Parameters<typeof AzureAD>[0]),
   ],
   pages: {
