@@ -2,18 +2,20 @@
 
 import type { ReactNode } from "react"
 
-import { AppShell } from "@/components/layout/app-shell"
+import { AppShell, type SessionUser } from "@/components/layout/app-shell"
 
 export function ConditionalAppShell({
   authenticated,
+  user,
   children,
 }: {
   authenticated: boolean
+  user?: SessionUser
   children: ReactNode
 }) {
   if (!authenticated) {
     return <div className="premium-bg min-h-screen">{children}</div>
   }
 
-  return <AppShell>{children}</AppShell>
+  return <AppShell user={user}>{children}</AppShell>
 }

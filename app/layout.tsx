@@ -21,7 +21,18 @@ export default async function RootLayout({
   return (
     <html lang="en" className={`${geistSans.variable} dark h-full antialiased`}>
       <body className="min-h-full">
-        <ConditionalAppShell authenticated={!!session?.user}>
+        <ConditionalAppShell
+          authenticated={!!session?.user}
+          user={
+            session?.user
+              ? {
+                  name: session.user.name,
+                  email: session.user.email,
+                  image: session.user.image,
+                }
+              : undefined
+          }
+        >
           {children}
         </ConditionalAppShell>
         <Toaster richColors position="bottom-right" />

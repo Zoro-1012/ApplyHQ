@@ -14,6 +14,7 @@ import {
   Download,
   FileText,
   LayoutDashboard,
+  LogOut,
   Menu,
   Plus,
   Search,
@@ -22,6 +23,7 @@ import {
   X,
 } from "lucide-react"
 
+import { signOutAction } from "@/app/auth/actions"
 import { Button } from "@/components/ui/button"
 import {
   CommandDialog,
@@ -34,23 +36,47 @@ import {
 } from "@/components/ui/command"
 import { cn } from "@/lib/utils"
 
+export type SessionUser = {
+  name?: string | null
+  email?: string | null
+  image?: string | null
+}
+
 const navigation = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/" },
   { label: "Applications", icon: FileText, href: "/applications" },
   { label: "Import", icon: Download, href: "/import" },
   { label: "Settings", icon: Settings, href: "/settings" },
-  { label: "Analytics", icon: BarChart3, href: "#analytics" },
-  { label: "Calendar", icon: CalendarDays, href: "#calendar" },
+  { label: "Analytics", icon: BarChart3, href: "/#analytics" },
+  { label: "Calendar", icon: CalendarDays, href: "/#calendar" },
 ]
+
+/** Initials from a display name, falling back to the email local part. */
+function userInitials(user?: SessionUser): string {
+  const source = user?.name?.trim() || user?.email?.split("@")[0] || ""
+  if (!source) return "?"
+
+  return (
+    source
+      .split(/[\s._-]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0])
+      .join("")
+      .toUpperCase() || "?"
+  )
+}
 
 function Sidebar({
   collapsed,
   onToggle,
   onNavigate,
+  user,
 }: {
   collapsed?: boolean
   onToggle?: () => void
   onNavigate?: () => void
+  user?: SessionUser
 }) {
   const pathname = usePathname()
 
@@ -110,15 +136,27 @@ function Sidebar({
       <div className="mt-auto space-y-3 border-t border-white/[0.06] pt-4">
         {!collapsed && (
           <div className="flex items-center gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.03] p-3 transition-colors duration-200 hover:bg-white/[0.05]">
-            <div className="gradient-primary flex size-9 items-center justify-center rounded-full text-[11px] font-medium text-white">
-              NG
+            <div className="gradient-primary flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-medium text-white">
+              {userInitials(user)}
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-white">
-                Nipurn Goyal
+                {user?.name || user?.email || "Signed in"}
               </p>
-              <p className="text-xs text-[#6e7386]">Pro workspace</p>
+              <p className="truncate text-xs text-[#6e7386]">
+                {user?.name && user?.email ? user.email : "Personal workspace"}
+              </p>
             </div>
+            <form action={signOutAction}>
+              <button
+                type="submit"
+                aria-label="Sign out"
+                title="Sign out"
+                className="flex size-8 items-center justify-center rounded-lg text-[#6e7386] transition-colors duration-200 hover:bg-white/[0.06] hover:text-white"
+              >
+                <LogOut className="size-4" />
+              </button>
+            </form>
           </div>
         )}
         {onToggle && (
@@ -140,7 +178,7 @@ function Sidebar({
   )
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ user, children }: { user?: SessionUser; children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
@@ -177,6 +215,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Sidebar
             collapsed={collapsed}
             onToggle={() => setCollapsed(!collapsed)}
+            user={user}
           />
         </div>
       </motion.aside>
@@ -218,7 +257,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 >
                   <X />
                 </Button>
-                <Sidebar onNavigate={() => setMobileOpen(false)} />
+                <Sidebar onNavigate={() => setMobileOpen(false)} user={user} />
               </div>
             </motion.aside>
           </motion.div>

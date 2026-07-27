@@ -1,30 +1,41 @@
-import { signIn } from "@/auth"
+import { signInWithGoogle, signInWithMicrosoft } from "@/app/auth/actions"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  PremiumCard,
+  PremiumCardContent,
+  PremiumCardDescription,
+  PremiumCardHeader,
+  PremiumCardTitle,
+} from "@/components/ui/premium-card"
 
 export default function SignInPage() {
   return (
-    <div className="mx-auto flex min-h-[70vh] max-w-xl items-center justify-center px-4">
-      <Card className="w-full border-0 bg-white shadow-sm ring-zinc-900/6 dark:bg-zinc-900 dark:ring-white/8">
-        <CardHeader>
-          <CardTitle>Sign in to ApplyHQ</CardTitle>
-          <CardDescription>Use your Google or Microsoft account to continue.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <form action={async () => {
-            "use server"
-            await signIn("google")
-          }}>
-            <Button type="submit" className="w-full">Continue with Google</Button>
+    <div className="mx-auto flex min-h-[70vh] max-w-md items-center justify-center px-4">
+      <PremiumCard className="w-full">
+        <PremiumCardHeader>
+          <PremiumCardTitle>Sign in to ApplyHQ</PremiumCardTitle>
+          <PremiumCardDescription className="mt-1">
+            Connect the mailbox you apply from and your applications track
+            themselves.
+          </PremiumCardDescription>
+        </PremiumCardHeader>
+        <PremiumCardContent className="space-y-3">
+          <form action={signInWithGoogle}>
+            <Button type="submit" className="w-full">
+              Continue with Google
+            </Button>
           </form>
-          <form action={async () => {
-            "use server"
-            await signIn("azure-ad")
-          }}>
-            <Button type="submit" variant="outline" className="w-full">Continue with Microsoft</Button>
+          <form action={signInWithMicrosoft}>
+            <Button type="submit" variant="glass" className="w-full">
+              Continue with Microsoft
+            </Button>
           </form>
-        </CardContent>
-      </Card>
+          <p className="pt-1 text-xs text-[#6e7386]">
+            ApplyHQ reads your mail to find job applications. It never sends
+            mail on your behalf.
+          </p>
+        </PremiumCardContent>
+      </PremiumCard>
     </div>
   )
 }

@@ -31,11 +31,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import {
-  applicationStatuses,
-  applications,
-  dashboardStats,
-} from "@/lib/mock-data"
+import { applicationStatuses } from "@/lib/application-schema"
+import type { DashboardData } from "@/lib/dashboard/queries"
 
 import { DashboardInsights, DashboardWorkstreams } from "./dashboard-insights"
 import { QuickActions } from "./quick-actions"
@@ -57,20 +54,20 @@ function formatDate() {
   }).format(new Date())
 }
 
-export function Dashboard() {
+export function Dashboard({ data }: { data: DashboardData }) {
   const [query, setQuery] = useState("")
   const [status, setStatus] = useState<string | null>("all")
 
   const filtered = useMemo(
     () =>
-      applications.filter(
+      data.recent.filter(
         (item) =>
           (status === "all" || item.status === status) &&
           `${item.company} ${item.role} ${item.platform}`
             .toLowerCase()
             .includes(query.toLowerCase())
       ),
-    [query, status]
+    [data.recent, query, status]
   )
 
   return (
@@ -90,7 +87,7 @@ export function Dashboard() {
             {formatDate()}
           </div>
           <h1 className="mt-3 text-4xl font-medium tracking-[-0.03em] text-white sm:text-5xl">
-            {getGreeting()}, Nipurn.
+            {getGreeting()}, {data.firstName}.
           </h1>
           <p className="mt-3 max-w-xl text-base leading-relaxed text-[#9fa5b5]">
             A focused view of every opportunity in your pipeline — powered by AI
@@ -110,16 +107,25 @@ export function Dashboard() {
       </motion.section>
 
       <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-        {dashboardStats.map((stat, index) => (
+        {data.stats.map((stat, index) => (
           <StatCard key={stat.label} stat={stat} index={index} />
         ))}
       </section>
 
       <QuickActions />
 
-      <DashboardInsights />
+      <DashboardInsights
+        volume={data.volume}
+        platforms={data.platforms}
+        platformGradient={data.platformGradient}
+        totalApplications={data.totalApplications}
+      />
 
-      <DashboardWorkstreams />
+      <DashboardWorkstreams
+        deadlines={data.deadlines}
+        interviews={data.interviews}
+        activity={data.activity}
+      />
 
       <motion.section
         id="applications"
@@ -190,9 +196,9 @@ export function Dashboard() {
                     <TableCell className="pl-6">
                       <div className="flex items-center gap-3">
                         <span
-                          className={`flex size-10 items-center justify-center rounded-xl text-xs font-medium ring-1 ring-white/[0.06] ${item.logoClassName}`}
+                          className={`flex size-10 items-center justify-center rounded-xl text-xs font-medium text-white ring-1 ring-white/[0.06] ${item.accent}`}
                         >
-                          {item.logo}
+                          {item.initial}
                         </span>
                         <span className="font-medium text-white">
                           {item.company}
@@ -218,19 +224,38 @@ export function Dashboard() {
                     <TableCell colSpan={5}>
                       <EmptyState
                         icon={Inbox}
-                        title="No applications match your search"
-                        description="Try adjusting your filters or search terms to find what you're looking for."
+                        title={
+                          data.totalApplications === 0
+                            ? "No applications yet"
+                            : "No applications match your search"
+                        }
+                        description={
+                          data.totalApplications === 0
+                            ? "Import from Gmail to fill your pipeline automatically, or add one by hand."
+                            : "Try adjusting your filters or search terms to find what you're looking for."
+                        }
                         action={
-                          <Button
-                            variant="glass"
-                            size="sm"
-                            onClick={() => {
-                              setQuery("")
-                              setStatus("all")
-                            }}
-                          >
-                            Clear filters
-                          </Button>
+                          data.totalApplications === 0 ? (
+                            <Button
+                              variant="glass"
+                              size="sm"
+                              render={<Link href="/import" />}
+                            >
+                              <Sparkles className="text-[#c50eff]" />
+                              Import from Gmail
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="glass"
+                              size="sm"
+                              onClick={() => {
+                                setQuery("")
+                                setStatus("all")
+                              }}
+                            >
+                              Clear filters
+                            </Button>
+                          )
                         }
                       />
                     </TableCell>
