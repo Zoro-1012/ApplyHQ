@@ -3,7 +3,12 @@
 import { revalidatePath } from "next/cache"
 import type { Application } from "@prisma/client"
 import { auth } from "@server/auth/config"
-import { applicationSchema, type ApplicationFormValues } from "@shared/application-schema"
+import {
+  applicationSchema,
+  applicationStatuses,
+  type ApplicationFormValues,
+  type ApplicationStatus,
+} from "@shared/application-schema"
 import { prisma } from "@server/db/client"
 
 export type ApplicationActionResult = { application?: Application; error?: string }
@@ -78,6 +83,55 @@ export async function deleteApplication(id: string): Promise<ApplicationActionRe
     return {}
   } catch {
     return { error: "We couldn’t delete this application. Please try again." }
+  }
+}
+
+/**
+ * Deletes many applications at once.
+ *
+ * With a hundred rows on screen the only way to clear them was one dialog at a
+ * time. Scoped to the owner, so ids from another account are simply not found.
+ */
+export async function deleteApplications(ids: string[]): Promise<{ deleted: number; error?: string }> {
+  const authUser = await requireAuthenticatedUser()
+  if ("error" in authUser) return { deleted: 0, error: authUser.error }
+  if (!ids.length) return { deleted: 0 }
+
+  try {
+    const result = await prisma.application.deleteMany({
+      where: { userId: authUser.userId, id: { in: ids } },
+    })
+    revalidatePath("/")
+    revalidatePath("/applications")
+    return { deleted: result.count }
+  } catch {
+    return { deleted: 0, error: "We couldn’t delete these applications. Please try again." }
+  }
+}
+
+/** Moves many applications to the same stage. */
+export async function updateApplicationsStatus(
+  ids: string[],
+  status: string,
+): Promise<{ updated: number; error?: string }> {
+  const authUser = await requireAuthenticatedUser()
+  if ("error" in authUser) return { updated: 0, error: authUser.error }
+  if (!ids.length) return { updated: 0 }
+
+  if (!applicationStatuses.includes(status as ApplicationStatus)) {
+    return { updated: 0, error: "Choose a valid status." }
+  }
+
+  try {
+    const result = await prisma.application.updateMany({
+      where: { userId: authUser.userId, id: { in: ids } },
+      data: { status },
+    })
+    revalidatePath("/")
+    revalidatePath("/applications")
+    return { updated: result.count }
+  } catch {
+    return { updated: 0, error: "We couldn’t update these applications. Please try again." }
   }
 }
 

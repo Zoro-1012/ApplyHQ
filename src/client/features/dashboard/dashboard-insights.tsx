@@ -269,8 +269,8 @@ export function DashboardWorkstreams({
   const icons = { calendar: CalendarClock, spark: Sparkles, send: Send }
 
   return (
-    <section className="mt-6 grid gap-6 xl:grid-cols-3">
-      <PremiumCard>
+    <section className="mt-6 grid gap-6 xl:grid-cols-3" id="deadlines">
+      <PremiumCard className="scroll-mt-24">
         <PremiumCardHeader className="flex flex-row items-center justify-between">
           <div>
             <PremiumCardTitle>Upcoming deadlines</PremiumCardTitle>

@@ -1,14 +1,12 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useState, type ReactNode } from "react"
 import { AnimatePresence, motion } from "framer-motion"
 import {
   BarChart3,
   Bell,
-  CalendarDays,
-  ChevronDown,
   ChevronsLeft,
   ChevronsRight,
   Download,
@@ -24,6 +22,7 @@ import {
 } from "lucide-react"
 
 import { signOutAction } from "@/app/auth/actions"
+import { ApplicationDialog } from "@client/features/applications/application-dialog"
 import { Button } from "@client/components/ui/button"
 import {
   CommandDialog,
@@ -42,13 +41,14 @@ export type SessionUser = {
   image?: string | null
 }
 
+// Calendar was removed: it pointed at /#calendar, which no page contains.
+// Analytics points at the real analytics section of the dashboard.
 const navigation = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/" },
   { label: "Applications", icon: FileText, href: "/applications" },
   { label: "Import", icon: Download, href: "/import" },
-  { label: "Settings", icon: Settings, href: "/settings" },
   { label: "Analytics", icon: BarChart3, href: "/#analytics" },
-  { label: "Calendar", icon: CalendarDays, href: "/#calendar" },
+  { label: "Settings", icon: Settings, href: "/settings" },
 ]
 
 /** Initials from a display name, falling back to the email local part. */
@@ -178,11 +178,29 @@ function Sidebar({
   )
 }
 
-export function AppShell({ user, children }: { user?: SessionUser; children: ReactNode }) {
+export function AppShell({
+  user,
+  attentionCount = 0,
+  children,
+}: {
+  user?: SessionUser
+  attentionCount?: number
+  children: ReactNode
+}) {
+  const router = useRouter()
+  const pathname = usePathname()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
-  const [workspaceOpen, setWorkspaceOpen] = useState(false)
+
+  const currentPage =
+    navigation.find((item) => (item.href === "/" ? pathname === "/" : pathname.startsWith(item.href)))
+      ?.label ?? "ApplyHQ"
+
+  const go = (href: string) => {
+    setCommandOpen(false)
+    router.push(href)
+  }
 
   useEffect(() => {
     document.documentElement.classList.add("dark")
@@ -266,21 +284,10 @@ export function AppShell({ user, children }: { user?: SessionUser; children: Rea
 
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         <header className="flex h-[4.5rem] shrink-0 items-center justify-between px-5 lg:px-8">
+          {/* The page title replaces a "Personal workspace" dropdown that
+              opened nothing and meant nothing in a single-user app. */}
           <div className="ml-12 lg:ml-0">
-            <button
-              type="button"
-              onClick={() => setWorkspaceOpen((current) => !current)}
-              className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm font-medium text-white transition-colors duration-200 hover:bg-white/[0.05]"
-              aria-expanded={workspaceOpen}
-            >
-              Personal workspace
-              <ChevronDown
-                className={cn(
-                  "size-4 text-[#6e7386] transition-transform duration-200",
-                  workspaceOpen && "rotate-180"
-                )}
-              />
-            </button>
+            <span className="text-sm font-medium text-white">{currentPage}</span>
           </div>
           <div className="flex items-center gap-2">
             <Button
@@ -295,19 +302,35 @@ export function AppShell({ user, children }: { user?: SessionUser; children: Rea
                 ⌘K
               </span>
             </Button>
+            {/* Real count of things due, not a decorative dot. */}
             <Button
               variant="ghost"
               size="icon-sm"
               className="relative text-[#9fa5b5]"
-              aria-label="Notifications"
+              aria-label={
+                attentionCount > 0
+                  ? `${attentionCount} item${attentionCount === 1 ? "" : "s"} need attention`
+                  : "Nothing needs attention"
+              }
+              render={<Link href="/#deadlines" />}
             >
               <Bell />
-              <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[#c50eff]" />
+              {attentionCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-[#ff5a6a] px-1 text-[10px] font-medium text-white tabular-nums">
+                  {attentionCount > 9 ? "9+" : attentionCount}
+                </span>
+              )}
             </Button>
-            <Button size="sm" className="hidden sm:flex">
-              <Plus />
-              Add application
-            </Button>
+            {/* Opens the same dialog as the Applications page, so a new
+                application can be added from anywhere. */}
+            <ApplicationDialog
+              trigger={
+                <Button size="sm" className="hidden sm:flex">
+                  <Plus />
+                  Add application
+                </Button>
+              }
+            />
           </div>
         </header>
 
@@ -315,32 +338,31 @@ export function AppShell({ user, children }: { user?: SessionUser; children: Rea
       </div>
 
       <CommandDialog open={commandOpen} onOpenChange={setCommandOpen}>
-        <CommandInput placeholder="Search applications, pages, or actions..." />
+        <CommandInput placeholder="Search pages and actions..." />
         <CommandList>
           <CommandEmpty>No results found.</CommandEmpty>
           <CommandGroup heading="Navigate">
-            <CommandItem onSelect={() => setCommandOpen(false)}>
-              <LayoutDashboard />
-              Dashboard
-            </CommandItem>
-            <CommandItem onSelect={() => setCommandOpen(false)}>
-              <FileText />
-              Applications
-            </CommandItem>
-            <CommandItem onSelect={() => setCommandOpen(false)}>
-              <Download />
-              Import
-            </CommandItem>
-            <CommandItem onSelect={() => setCommandOpen(false)}>
-              <CalendarDays />
-              Calendar
-            </CommandItem>
+            {/* These used to close the dialog without going anywhere. */}
+            {navigation.map(({ label, icon: Icon, href }) => (
+              <CommandItem key={label} onSelect={() => go(href)}>
+                <Icon />
+                {label}
+              </CommandItem>
+            ))}
           </CommandGroup>
           <CommandSeparator />
           <CommandGroup heading="Actions">
-            <CommandItem onSelect={() => setCommandOpen(false)}>
+            <CommandItem onSelect={() => go("/import")}>
+              <Download />
+              Scan mailbox for applications
+            </CommandItem>
+            <CommandItem onSelect={() => go("/applications")}>
               <Plus />
               Add application
+            </CommandItem>
+            <CommandItem onSelect={() => go("/settings")}>
+              <Settings />
+              Manage connections
             </CommandItem>
           </CommandGroup>
         </CommandList>

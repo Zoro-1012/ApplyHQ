@@ -298,5 +298,38 @@ export async function getDashboardData(userId: string, name?: string | null): Pr
   }
 }
 
+/**
+ * How many things need attention today: deadlines due or overdue on live
+ * applications, plus interviews happening today or tomorrow.
+ *
+ * Drives the header indicator, which previously showed a permanent unread dot
+ * that meant nothing.
+ */
+export async function getAttentionCount(userId: string): Promise<number> {
+  const now = new Date()
+  const endOfTomorrow = new Date(now)
+  endOfTomorrow.setDate(endOfTomorrow.getDate() + 1)
+  endOfTomorrow.setHours(23, 59, 59, 999)
+
+  const applications = await prisma.application.findMany({
+    where: {
+      userId,
+      OR: [{ deadline: { not: null } }, { interviewAt: { not: null } }],
+    },
+    select: { status: true, deadline: true, interviewAt: true },
+  })
+
+  return applications.filter((application) => {
+    if (!ACTIVE_STAGES.has(application.status)) return false
+
+    const deadlineDue = application.deadline ? daysUntil(application.deadline, now) <= 0 : false
+    const interviewSoon = application.interviewAt
+      ? daysUntil(application.interviewAt, now) >= 0 && daysUntil(application.interviewAt, now) <= 1
+      : false
+
+    return deadlineDue || interviewSoon
+  }).length
+}
+
 /** Exported for tests; not used by the page directly. */
 export const __internals = { weeklyVolume, platformBreakdown, buildStats, buildDeadlines, buildInterviews, percentChange, daysUntil }
