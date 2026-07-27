@@ -1,6 +1,6 @@
-import { ApplicationsClient } from "@/features/applications/applications-client"
-import { requireUser } from "@/lib/auth"
-import { prisma } from "@/lib/prisma"
+import { ApplicationsClient } from "@client/features/applications/applications-client"
+import { requireUser } from "@server/auth/require-user"
+import { prisma } from "@server/db/client"
 
 export const dynamic = "force-dynamic"
 

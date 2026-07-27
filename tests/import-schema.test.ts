@@ -1,4 +1,4 @@
-import { importRequestSchema } from "../lib/import/schema"
+import { importRequestSchema } from "../src/server/import/schema"
 import { check, suite } from "./harness"
 
 const base = {

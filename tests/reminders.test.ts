@@ -4,7 +4,7 @@ import {
   formatRelativeTime,
   isUpcoming,
   urgencyFor,
-} from "../lib/reminders"
+} from "../src/shared/reminders"
 import { check, suite } from "./harness"
 
 const now = new Date("2026-07-27T09:00:00")

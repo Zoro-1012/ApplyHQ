@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache"
 import type { Application } from "@prisma/client"
-import { auth } from "@/auth"
-import { applicationSchema, type ApplicationFormValues } from "@/lib/application-schema"
-import { prisma } from "@/lib/prisma"
+import { auth } from "@server/auth/config"
+import { applicationSchema, type ApplicationFormValues } from "@shared/application-schema"
+import { prisma } from "@server/db/client"
 
 export type ApplicationActionResult = { application?: Application; error?: string }
 

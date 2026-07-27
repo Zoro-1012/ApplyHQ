@@ -1,12 +1,12 @@
 import { signInWithGoogle, signInWithMicrosoft } from "@/app/auth/actions"
-import { Button } from "@/components/ui/button"
+import { Button } from "@client/components/ui/button"
 import {
   PremiumCard,
   PremiumCardContent,
   PremiumCardDescription,
   PremiumCardHeader,
   PremiumCardTitle,
-} from "@/components/ui/premium-card"
+} from "@client/components/ui/premium-card"
 
 export default function SignInPage() {
   return (

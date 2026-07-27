@@ -17,7 +17,23 @@ const loader = Module as unknown as { _resolveFilename: Resolver }
 const outputRoot = path.resolve(__dirname, "..")
 const original = loader._resolveFilename
 
+/** Mirrors the `paths` entries in tsconfig.json. */
+const aliases: Array<[string, string]> = [
+  ["@server/", "src/server/"],
+  ["@client/", "src/client/"],
+  ["@shared/", "src/shared/"],
+  ["@/", ""],
+]
+
+function resolveAlias(request: string): string {
+  for (const [prefix, target] of aliases) {
+    if (request.startsWith(prefix)) {
+      return path.join(outputRoot, target, request.slice(prefix.length))
+    }
+  }
+  return request
+}
+
 loader._resolveFilename = function (request: string, ...rest: unknown[]) {
-  const resolved = request.startsWith("@/") ? path.join(outputRoot, request.slice(2)) : request
-  return original.call(this, resolved, ...rest)
+  return original.call(this, resolveAlias(request), ...rest)
 }

@@ -1,7 +1,7 @@
-import { auth } from "@/auth"
-import { Dashboard } from "@/features/dashboard/dashboard"
-import { LandingPage } from "@/features/landing/landing-page"
-import { getDashboardData } from "@/lib/dashboard/queries"
+import { auth } from "@server/auth/config"
+import { Dashboard } from "@client/features/dashboard/dashboard"
+import { LandingPage } from "@client/features/landing/landing-page"
+import { getDashboardData } from "@server/dashboard/queries"
 
 export const dynamic = "force-dynamic"
 

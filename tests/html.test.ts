@@ -1,4 +1,4 @@
-import { htmlToText } from "../lib/import/html"
+import { htmlToText } from "../src/server/import/html"
 import { check, suite } from "./harness"
 
 suite("html email extraction", () => {

@@ -1,6 +1,6 @@
 "use server"
 
-import { signIn, signOut } from "@/auth"
+import { signIn, signOut } from "@server/auth/config"
 
 export async function signOutAction() {
   await signOut({ redirectTo: "/" })

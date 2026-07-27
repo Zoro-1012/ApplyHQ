@@ -2,10 +2,10 @@
 
 import { revalidatePath } from "next/cache"
 
-import { auth } from "@/auth"
-import { importService } from "@/lib/import/service"
-import { importRequestSchema } from "@/lib/import/schema"
-import type { ParsedApplication } from "@/lib/import/types"
+import { auth } from "@server/auth/config"
+import { importService } from "@server/import/service"
+import { importRequestSchema } from "@server/import/schema"
+import type { ParsedApplication } from "@shared/import-types"
 
 export async function importApplications(applications: unknown) {
   const session = await auth()

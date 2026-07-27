@@ -1,14 +1,14 @@
-import { auth } from "@/auth"
+import { auth } from "@server/auth/config"
 import { signInWithGoogle, signInWithMicrosoft } from "@/app/auth/actions"
-import { Button } from "@/components/ui/button"
+import { Button } from "@client/components/ui/button"
 import {
   PremiumCard,
   PremiumCardContent,
   PremiumCardDescription,
   PremiumCardHeader,
   PremiumCardTitle,
-} from "@/components/ui/premium-card"
-import { prisma } from "@/lib/prisma"
+} from "@client/components/ui/premium-card"
+import { prisma } from "@server/db/client"
 
 export const dynamic = "force-dynamic"
 

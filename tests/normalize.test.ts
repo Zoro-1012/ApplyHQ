@@ -1,5 +1,5 @@
-import { applicationPlatforms, applicationStatuses } from "../lib/application-schema"
-import { resolvePlatform, toApplicationPlatform, toApplicationStatus } from "../lib/import/normalize"
+import { applicationPlatforms, applicationStatuses } from "../src/shared/application-schema"
+import { resolvePlatform, toApplicationPlatform, toApplicationStatus } from "../src/server/import/normalize"
 import { check, suite } from "./harness"
 
 suite("status normalisation", () => {

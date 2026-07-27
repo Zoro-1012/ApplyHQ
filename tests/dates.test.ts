@@ -5,7 +5,7 @@ import {
   isValidIsoDate,
   isoDateToDate,
   normalizeToIsoDate,
-} from "../lib/import/dates"
+} from "../src/shared/dates"
 import { check, suite } from "./harness"
 
 suite("date extraction", () => {

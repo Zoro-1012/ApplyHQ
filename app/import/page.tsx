@@ -1,6 +1,6 @@
-import { auth } from "@/auth"
-import { importService } from "@/lib/import/service"
-import { ImportManager } from "@/features/import/import-manager.client"
+import { auth } from "@server/auth/config"
+import { importService } from "@server/import/service"
+import { ImportManager } from "@client/features/import/import-manager.client"
 
 export const dynamic = "force-dynamic"
 

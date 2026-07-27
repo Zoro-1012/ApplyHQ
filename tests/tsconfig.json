@@ -10,8 +10,13 @@
     "outDir": "../.test-build",
     "rootDir": "..",
     "types": ["node"],
-    "paths": { "@/*": ["../*"] },
-    "baseUrl": "."
+    "baseUrl": "..",
+    "paths": {
+      "@/*": ["./*"],
+      "@server/*": ["./src/server/*"],
+      "@client/*": ["./src/client/*"],
+      "@shared/*": ["./src/shared/*"]
+    }
   },
   "include": ["**/*.ts"]
 }

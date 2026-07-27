@@ -1,9 +1,9 @@
 import type { Metadata } from "next"
 import { Geist } from "next/font/google"
 
-import { auth } from "@/auth"
-import { ConditionalAppShell } from "@/components/layout/conditional-app-shell"
-import { Toaster } from "@/components/ui/sonner"
+import { auth } from "@server/auth/config"
+import { ConditionalAppShell } from "@client/components/layout/conditional-app-shell"
+import { Toaster } from "@client/components/ui/sonner"
 import "./globals.css"
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] })
