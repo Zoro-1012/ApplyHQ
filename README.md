@@ -60,6 +60,7 @@ npm run build       # production build
 npm test            # unit tests for the parsing, validation and reminder logic
 npm run lint        # eslint
 npm run scan:debug  # dry-run a real mailbox scan and explain every decision
+npm run auth:reset  # forget a provider link so the next sign-in reconnects cleanly
 ```
 
 ### Diagnosing a scan
