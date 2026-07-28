@@ -9,11 +9,20 @@ export const IMPORT_STATUS = {
 } as const
 
 export const PARSER_CONFIDENCE_THRESHOLD = 0.7
-export const PARSER_RETRY_ATTEMPTS = 2
 export const PARSER_FALLBACK_CONFIDENCE = 0.72
 
-/** How many emails may be parsed at once. Keeps the Gemini free tier happy. */
-export const PARSER_CONCURRENCY = 5
+/** Extra attempts after a rate limit or a transient failure. */
+export const PARSER_RETRY_ATTEMPTS = 2
+export const PARSER_RETRY_BACKOFF_MS = 2_000
+
+/**
+ * How many emails may be parsed at once.
+ *
+ * The Gemini free tier allows only a handful of requests per minute, and five
+ * in parallel exhausted it within seconds. Two is slower but actually
+ * completes.
+ */
+export const PARSER_CONCURRENCY = 2
 
 /** How many messages a single scan reads from each mailbox. */
 export const SCAN_MESSAGE_LIMIT = 100

@@ -1,4 +1,4 @@
-import { parseWithGemini } from "../src/server/import/ai/gemini"
+import { parseEmailWithDiagnostics, parseWithGemini } from "../src/server/import/ai/gemini"
 import type { EmailMessage } from "../src/shared/import-types"
 import { check, suiteAsync } from "./harness"
 
@@ -49,6 +49,55 @@ suiteAsync("placeholder values never become a company", async () => {
     const parsed = await parseWithGemini(email({ subject, snippet: subject }))
     const named = parsed === null || (parsed.company.toLowerCase() !== "unknown" && parsed.company.toLowerCase() !== "email")
     check(`"${subject}" is not saved as a placeholder`, named, true)
+  }
+})
+
+/**
+ * Real subjects from a live scan. These are the ones that were burning Gemini
+ * quota: every one used to cost two API calls before being thrown away.
+ */
+const noiseFromRealInbox = [
+  "developer in Mumbai, Maharashtra: Software Engineer at Quantify Specialty Care and 17 more new jobs",
+  "business intern in Pune, Maharashtra: CA Intern at UBS and 20 more new jobs",
+  "operations intern in Remote: HR & Recruitment Intern at Jasdeep Pvt Ltd and 20 more new jobs",
+  "“Part-time or Internship Full-stack…”: Red Hat - Software Engineering Intern posted on 7/24/26",
+  "Ridhi Jolly reacted to this post: I'm pleased to share that I…",
+  "17 professionals viewed your profile",
+  "Anu Sharma, Software Engineer, is popular in your network",
+  "👤 Nipurn, add Ishanvi Saini",
+  "I want to connect",
+  "Nipurn, thanks for being a valued member",
+  "New Job Opportunities at ZS!",
+  "Asian Paints is hiring",
+  "Don't miss out: Adobe is hiring through a coding challenge",
+  "View Zenithbyte jobs and your next steps",
+  "🔥 Exclusive offer (expires tomorrow)",
+  "Certificate + LOR awaits. Join now!",
+  "naukri campus : Last few days to enroll for Quiz",
+]
+
+suiteAsync("inbox noise is rejected without an AI call", async () => {
+  for (const subject of noiseFromRealInbox) {
+    const parsed = await parseEmailWithDiagnostics(email({ subject, snippet: subject }))
+    check(`"${subject.slice(0, 45)}…"`, parsed.candidate, null)
+    check(`  ↳ no AI call spent`, parsed.usedAi, false)
+  }
+})
+
+suiteAsync("mail about your own application still reaches the parser", async () => {
+  // These must NOT be pre-filtered — they are the ones that matter.
+  for (const subject of [
+    "Re: Congratulations! Offer for SDE Intern Position at AIOTIQ",
+    "Thanks for applying to Google",
+    "internship application status",
+    "Your application to Stripe for Backend Engineer has been received",
+  ]) {
+    const parsed = await parseEmailWithDiagnostics(email({ subject, snippet: subject }))
+    check(
+      `"${subject.slice(0, 45)}…" not pre-filtered`,
+      parsed.reason.includes("skipped before AI"),
+      false,
+    )
   }
 })
 

@@ -5,10 +5,12 @@ import {
   PARSER_CONFIDENCE_THRESHOLD,
   PARSER_FALLBACK_CONFIDENCE,
   PARSER_NON_JOB_SIGNALS,
+  PARSER_RETRY_ATTEMPTS,
+  PARSER_RETRY_BACKOFF_MS,
 } from "../constants"
 import { emailDateToIso, findLabelledDate, normalizeToIsoDate } from "@shared/dates"
 import { resolvePlatform, toApplicationStatus } from "../normalize"
-import { recordAttempt, recordFailure, recordSuccess } from "./runtime"
+import { aiCallsHalted, haltAiCalls, recordAttempt, recordFailure, recordSuccess } from "./runtime"
 
 const providerLabels: Record<string, ProviderSource> = {
   gmail: "Gmail",
@@ -419,25 +421,45 @@ function extractJson(text: string): GeminiParseResponse | null {
 /** Warn once per process rather than once per email. */
 let warnedAboutMissingKey = false
 
+type FailureKind = "quota" | "auth" | "model" | "transient" | "unknown"
+
 /** Turns an API error into something a person can act on. */
-function explainGeminiFailure(status: number, body: string): string {
-  if (status === 404 || body.includes("not found") || body.includes("is not supported")) {
-    return `Gemini rejected the model "${GEMINI_MODEL}". Set GEMINI_MODEL in .env.local to a model your key can use.`
+function explainGeminiFailure(status: number, body: string): { kind: FailureKind; message: string } {
+  // Quota is checked first: a 429 body also mentions the model and the API,
+  // which used to make it look like a model problem.
+  if (status === 429 || body.includes("exceeded your current quota") || body.includes("RESOURCE_EXHAUSTED")) {
+    return {
+      kind: "quota",
+      message:
+        "Gemini quota exhausted for this key. The free tier allows only a few requests per minute and a limited number per day — wait for it to reset, or enable billing on the key's project.",
+    }
+  }
+  if (status === 404 || body.includes("is not found") || body.includes("is not supported")) {
+    return {
+      kind: "model",
+      message: `Gemini does not offer the model "${GEMINI_MODEL}" to this key. Run \`npm run models:list\` and set GEMINI_MODEL in .env.local to one of the listed models.`,
+    }
   }
   if (status === 400 && body.includes("API key not valid")) {
-    return "Gemini rejected the API key. Check GEMINI_API_KEY in .env.local, and that the key has not been revoked."
+    return {
+      kind: "auth",
+      message: "Gemini rejected the API key. Check GEMINI_API_KEY in .env.local, and that the key has not been revoked.",
+    }
   }
   if (status === 401 || status === 403) {
-    return "Gemini refused the API key (unauthorised). Check that the key is active and the Generative Language API is enabled for its project."
-  }
-  if (status === 429) {
-    return "Gemini rate limit reached. Wait a minute and scan again, or lower PARSER_CONCURRENCY."
+    return {
+      kind: "auth",
+      message:
+        "Gemini refused the API key (unauthorised). Check that the key is active and the Generative Language API is enabled for its project.",
+    }
   }
   if (status >= 500) {
-    return "Gemini is temporarily unavailable. Try scanning again shortly."
+    return { kind: "transient", message: "Gemini is temporarily unavailable. Try scanning again shortly." }
   }
-  return `Gemini request failed with ${status}.`
+  return { kind: "unknown", message: `Gemini request failed with ${status}.` }
 }
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function callGemini(prompt: string): Promise<GeminiParseResponse | null> {
   const apiKey = process.env.GEMINI_API_KEY
@@ -453,52 +475,78 @@ async function callGemini(prompt: string): Promise<GeminiParseResponse | null> {
     return null
   }
 
-  recordAttempt()
+  // Quota and auth failures do not recover mid-scan. Once one is seen, stop
+  // asking: continuing just burns the remaining allowance and slows the scan.
+  if (aiCallsHalted()) return null
 
-  let response: Response
-  try {
-    response = await fetch(GEMINI_ENDPOINT, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        // Must be a header, not a ?key= query parameter. AI Studio now issues
-        // "auth keys" (the AQ. prefix) bound to a service account, and those
-        // are rejected on the query parameter. The older AIza standard keys
-        // accepted both, which is why the query form worked for years and
-        // then silently stopped for any newly created key.
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: "application/json",
+  for (let attempt = 0; attempt <= PARSER_RETRY_ATTEMPTS; attempt += 1) {
+    recordAttempt()
+
+    let response: Response
+    try {
+      response = await fetch(GEMINI_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          // Must be a header, not a ?key= query parameter. AI Studio now issues
+          // "auth keys" (the AQ. prefix) bound to a service account, and those
+          // are rejected on the query parameter. The older AIza standard keys
+          // accepted both, which is why the query form worked for years and
+          // then silently stopped for any newly created key.
+          "x-goog-api-key": apiKey,
         },
-      }),
-    })
-  } catch (error) {
-    // A network failure is indistinguishable from "no matches" unless recorded.
-    recordFailure("Could not reach Gemini. Check your network connection.")
-    console.error("[parser] Gemini request threw", error)
-    return null
-  }
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: "application/json",
+          },
+        }),
+      })
+    } catch (error) {
+      // A network failure is indistinguishable from "no matches" unless recorded.
+      recordFailure("Could not reach Gemini. Check your network connection.")
+      console.error("[parser] Gemini request threw", error)
+      return null
+    }
 
-  if (!response.ok) {
+    if (response.ok) {
+      recordSuccess()
+      const data = (await response.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+      }
+      return extractJson(data.candidates?.[0]?.content?.parts?.[0]?.text ?? "")
+    }
+
     const detail = await response.text().catch(() => "")
-    const explanation = explainGeminiFailure(response.status, detail)
-    recordFailure(explanation)
-    console.error(`[parser] ${explanation} Response: ${detail.slice(0, 300)}`)
+    const { kind, message } = explainGeminiFailure(response.status, detail)
+
+    // Auth and model problems are settled: every later call fails the same way.
+    if (kind === "auth" || kind === "model") {
+      haltAiCalls(message)
+      console.error(`[parser] ${message}`)
+      return null
+    }
+
+    const lastAttempt = attempt === PARSER_RETRY_ATTEMPTS
+    if ((kind === "quota" || kind === "transient") && !lastAttempt) {
+      // Back off and try once more; a per-minute limit clears quickly.
+      await sleep(PARSER_RETRY_BACKOFF_MS * (attempt + 1))
+      continue
+    }
+
+    if (kind === "quota") {
+      // Still limited after backing off, so the allowance is genuinely spent.
+      haltAiCalls(message)
+    } else {
+      recordFailure(message)
+    }
+
+    console.error(`[parser] ${message}`)
     return null
   }
 
-  recordSuccess()
-
-  const data = (await response.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
-  }
-
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? ""
-  return extractJson(text)
+  return null
 }
 
 function buildCandidate(email: EmailMessage, payload: GeminiParseResponse): ParsedApplication | null {
@@ -646,7 +694,59 @@ export type ParseOutcome = {
  * script uses this so a scan can be audited email by email instead of
  * inferring from a count.
  */
+/**
+ * Rejects mail that is obviously not about the user's own application, before
+ * any AI call is made.
+ *
+ * A scan of fifty messages was spending roughly a hundred requests, and most
+ * went on LinkedIn job alerts ("20 more new jobs"), newsletters and profile
+ * notifications. Those can be recognised for free, and skipping them is what
+ * keeps a scan inside a free-tier quota.
+ */
+const NEVER_AN_APPLICATION = [
+  /\band \d+ more new jobs\b/i,
+  /\bnew jobs?\b.*\bposted on\b/i,
+  /\breacted to this post\b/i,
+  /\bviewed your profile\b/i,
+  /\bprofessionals viewed\b/i,
+  /\bis popular in your network\b/i,
+  /\badd [A-Z][a-z]+ [A-Z]?/,
+  /\bwant to connect\b/i,
+  /\binvitation\b.*\bto connect\b/i,
+  /\bthanks for being a valued member\b/i,
+  /\bnewsletter\b/i,
+  /\bunsubscribe\b.*\bpreferences\b/i,
+  /\bexclusive offer\b/i,
+  /\benroll for\b/i,
+  /\bwebinar\b/i,
+  /\bcertificate \+ lor\b/i,
+  /\bis hiring\b/i,
+  /\bjob opportunities at\b/i,
+  /\bnew job opportunities\b/i,
+  /\bhiring through a coding challenge\b/i,
+  /\bview .* jobs and your next steps\b/i,
+]
+
+function isObviouslyNotAnApplication(email: EmailMessage): boolean {
+  const subject = email.subject ?? ""
+  if (NEVER_AN_APPLICATION.some((pattern) => pattern.test(subject))) return true
+
+  // Job-alert digests list many roles at once; a real application names one.
+  if (/\band \d+ more\b/i.test(subject)) return true
+
+  return false
+}
+
 export async function parseEmailWithDiagnostics(email: EmailMessage): Promise<ParseOutcome> {
+  if (isObviouslyNotAnApplication(email)) {
+    return {
+      candidate: null,
+      stage: "discarded",
+      reason: "job alert, newsletter or network notification (skipped before AI)",
+      usedAi: false,
+    }
+  }
+
   const detailedPayload = await callGemini(buildPrompt(DETAILED_PROMPT, email))
   const detailedCandidate = buildCandidate(email, detailedPayload ?? {})
 
@@ -655,7 +755,9 @@ export async function parseEmailWithDiagnostics(email: EmailMessage): Promise<Pa
     return { candidate: detailedCandidate, stage: "detailed", reason: "accepted", usedAi: true }
   }
 
-  const simplifiedPayload = await callGemini(buildPrompt(SIMPLIFIED_PROMPT, email))
+  // Only retry when the model actually answered and the answer was weak.
+  // Retrying after a quota or auth failure just doubles the wasted requests.
+  const simplifiedPayload = detailedPayload !== null ? await callGemini(buildPrompt(SIMPLIFIED_PROMPT, email)) : null
   const simplifiedCandidate = buildCandidate(email, simplifiedPayload ?? {})
 
   if (simplifiedCandidate) {

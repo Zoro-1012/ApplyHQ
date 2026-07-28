@@ -61,7 +61,21 @@ npm test            # unit tests for the parsing, validation and reminder logic
 npm run lint        # eslint
 npm run scan:debug  # dry-run a real mailbox scan and explain every decision
 npm run auth:reset  # forget a provider link so the next sign-in reconnects cleanly
+npm run models:list # show which Gemini models this API key can use
 ```
+
+### Gemini quota
+
+The free tier allows only a few requests per minute. A scan keeps inside it by:
+
+- discarding job alerts, newsletters and network notifications **before** any
+  API call — most of a typical inbox never reaches Gemini
+- parsing `PARSER_CONCURRENCY` emails at a time (default 2)
+- retrying a rate limit with backoff, then stopping for the rest of the run
+  rather than firing doomed requests
+
+If a scan reports the quota is spent, wait for the limit to reset or enable
+billing on the key's Google Cloud project.
 
 ### Diagnosing a scan
 
