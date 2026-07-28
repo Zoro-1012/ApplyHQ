@@ -42,7 +42,8 @@ export function getConfigChecks(): ConfigCheck[] {
       configured: geminiConfigured(),
       impact:
         "Emails are read by the keyword fallback instead of the AI parser. It is far more conservative and misses most applications.",
-      remedy: "Add GEMINI_API_KEY to .env.local from aistudio.google.com/apikey, then restart the dev server.",
+      remedy:
+        "Add GEMINI_API_KEY to .env.local from aistudio.google.com/apikey, then restart the dev server. Keys beginning \"AQ.\" are the current format.",
     },
     {
       key: "google",

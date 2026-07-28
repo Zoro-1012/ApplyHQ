@@ -61,8 +61,12 @@ export interface ScanDiagnostics {
   matched: number
   rejected: number
   duplicates: number
-  /** False when GEMINI_API_KEY is missing and the keyword fallback ran instead. */
+  /** A key is configured. Says nothing about whether it works. */
   aiEnabled: boolean
+  /** The AI returned at least one usable response during this scan. */
+  aiWorked: boolean
+  /** Why the AI did not run, when it didn't. */
+  aiProblem?: string
 }
 
 export interface ImportResult {

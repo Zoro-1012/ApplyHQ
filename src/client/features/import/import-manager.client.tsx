@@ -132,6 +132,10 @@ export function ImportManager({
   const ready = state.providers.filter((p) => p.status === "idle" || p.status === "connected")
   const blocked = state.providers.filter((p) => p.status !== "idle" && p.status !== "connected")
   const scans = state.providers.map((p) => p.scan).filter(Boolean)
+  // A configured key that gets rejected is the same silent failure as no key,
+  // so the scan reports whether the AI actually returned anything.
+  const aiProblem = scans.find((scan) => scan?.aiProblem)?.aiProblem
+  const aiWorked = scans.some((scan) => scan?.aiWorked)
   const totals = scans.reduce(
     (sum, scan) => ({
       scanned: sum.scanned + (scan?.scanned ?? 0),
@@ -285,6 +289,21 @@ export function ImportManager({
         </div>
       )}
 
+      {/* A key that is set but rejected fails exactly like no key at all, so
+          say so explicitly rather than quietly returning fewer results. */}
+      {aiProblem && (
+        <div className="flex items-start gap-3 rounded-2xl border border-[#ff5a6a]/20 bg-[#ff5a6a]/[0.06] p-4">
+          <TriangleAlert className="mt-0.5 size-5 shrink-0 text-[#ff5a6a]" />
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-white">AI parser did not run</p>
+            <p className="mt-1 text-sm text-[#9fa5b5]">{aiProblem}</p>
+            <p className="mt-1 text-xs text-[#6e7386]">
+              Results below came from keyword matching, which finds far fewer applications.
+            </p>
+          </div>
+        </div>
+      )}
+
       {hasScanned && (
         <PremiumCard>
           <PremiumCardHeader className="flex flex-col gap-4 border-b border-white/[0.06] pb-6 sm:flex-row sm:items-center sm:justify-between">
@@ -298,7 +317,7 @@ export function ImportManager({
                 Read {totals.scanned} message{totals.scanned === 1 ? "" : "s"} ·{" "}
                 {totals.matched} job-related · {totals.scanned - totals.matched} not job-related
                 {totals.duplicates > 0 && ` · ${totals.duplicates} already saved`}
-                {!state.aiEnabled && " · keyword parser (no Gemini key)"}
+                {aiWorked ? " · AI parser" : " · keyword parser"}
               </PremiumCardDescription>
             </div>
             {applications.length > 0 && (

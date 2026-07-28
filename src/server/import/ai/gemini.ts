@@ -1,12 +1,14 @@
 import type { EmailMessage, ParsedApplication, ParserResponse, ProviderSource } from "@shared/import-types"
 import {
   GEMINI_ENDPOINT,
+  GEMINI_MODEL,
   PARSER_CONFIDENCE_THRESHOLD,
   PARSER_FALLBACK_CONFIDENCE,
   PARSER_NON_JOB_SIGNALS,
 } from "../constants"
 import { emailDateToIso, findLabelledDate, normalizeToIsoDate } from "@shared/dates"
 import { resolvePlatform, toApplicationStatus } from "../normalize"
+import { recordAttempt, recordFailure, recordSuccess } from "./runtime"
 
 const providerLabels: Record<string, ProviderSource> = {
   gmail: "Gmail",
@@ -417,6 +419,26 @@ function extractJson(text: string): GeminiParseResponse | null {
 /** Warn once per process rather than once per email. */
 let warnedAboutMissingKey = false
 
+/** Turns an API error into something a person can act on. */
+function explainGeminiFailure(status: number, body: string): string {
+  if (status === 404 || body.includes("not found") || body.includes("is not supported")) {
+    return `Gemini rejected the model "${GEMINI_MODEL}". Set GEMINI_MODEL in .env.local to a model your key can use.`
+  }
+  if (status === 400 && body.includes("API key not valid")) {
+    return "Gemini rejected the API key. Check GEMINI_API_KEY in .env.local, and that the key has not been revoked."
+  }
+  if (status === 401 || status === 403) {
+    return "Gemini refused the API key (unauthorised). Check that the key is active and the Generative Language API is enabled for its project."
+  }
+  if (status === 429) {
+    return "Gemini rate limit reached. Wait a minute and scan again, or lower PARSER_CONCURRENCY."
+  }
+  if (status >= 500) {
+    return "Gemini is temporarily unavailable. Try scanning again shortly."
+  }
+  return `Gemini request failed with ${status}.`
+}
+
 async function callGemini(prompt: string): Promise<GeminiParseResponse | null> {
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) {
@@ -431,23 +453,45 @@ async function callGemini(prompt: string): Promise<GeminiParseResponse | null> {
     return null
   }
 
-  const response = await fetch(`${GEMINI_ENDPOINT}?key=${apiKey}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: "application/json",
+  recordAttempt()
+
+  let response: Response
+  try {
+    response = await fetch(GEMINI_ENDPOINT, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        // Must be a header, not a ?key= query parameter. AI Studio now issues
+        // "auth keys" (the AQ. prefix) bound to a service account, and those
+        // are rejected on the query parameter. The older AIza standard keys
+        // accepted both, which is why the query form worked for years and
+        // then silently stopped for any newly created key.
+        "x-goog-api-key": apiKey,
       },
-    }),
-  })
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: "application/json",
+        },
+      }),
+    })
+  } catch (error) {
+    // A network failure is indistinguishable from "no matches" unless recorded.
+    recordFailure("Could not reach Gemini. Check your network connection.")
+    console.error("[parser] Gemini request threw", error)
+    return null
+  }
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "")
-    console.error(`[parser] Gemini request failed with ${response.status}: ${detail.slice(0, 300)}`)
+    const explanation = explainGeminiFailure(response.status, detail)
+    recordFailure(explanation)
+    console.error(`[parser] ${explanation} Response: ${detail.slice(0, 300)}`)
     return null
   }
+
+  recordSuccess()
 
   const data = (await response.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>

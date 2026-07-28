@@ -18,7 +18,12 @@ export const PARSER_CONCURRENCY = 5
 /** How many messages a single scan reads from each mailbox. */
 export const SCAN_MESSAGE_LIMIT = 100
 
-export const GEMINI_MODEL = "gemini-2.0-flash"
+/**
+ * Overridable, because model names come and go faster than this file changes.
+ * If Gemini answers "model not found", set GEMINI_MODEL in .env.local rather
+ * than editing code.
+ */
+export const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash"
 export const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`
 
 export const PARSER_NON_JOB_SIGNALS = [

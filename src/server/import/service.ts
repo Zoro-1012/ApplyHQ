@@ -5,6 +5,7 @@ import type { GmailEmail } from "@server/integrations/gmail/types"
 import { fetchOutlookMessages } from "@server/integrations/outlook/service"
 import type { OutlookEmail } from "@server/integrations/outlook/types"
 import { parseWithGemini } from "./ai/gemini"
+import { aiActuallyRan, describeParserFailure, resetParserRun } from "./ai/runtime"
 import { IMPORT_STATUS, PARSER_CONCURRENCY } from "./constants"
 import { isoDateToDate } from "@shared/dates"
 import type {
@@ -210,6 +211,9 @@ export class ImportService {
           ? await this.readGmail(userId)
           : await this.readOutlook(userId)
 
+      // Track this run so a configured-but-rejected key is distinguishable
+      // from a working one; both used to look identical.
+      resetParserRun(geminiConfigured())
       const parsed = await this.parseEmails(emails)
       // Hide anything already imported so the preview only offers new work.
       const applications = await this.withoutDuplicates(userId, parsed)
@@ -224,6 +228,8 @@ export class ImportService {
           rejected: emails.length - parsed.length,
           duplicates: parsed.length - applications.length,
           aiEnabled: geminiConfigured(),
+          aiWorked: aiActuallyRan(),
+          aiProblem: describeParserFailure(),
         },
       }
     } catch (error) {

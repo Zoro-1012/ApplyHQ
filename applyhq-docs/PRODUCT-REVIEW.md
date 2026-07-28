@@ -21,7 +21,7 @@ The evidence, not opinions:
 
 | Finding | Evidence |
 | --- | --- |
-| The AI parser had never run | `GEMINI_API_KEY` absent from `.env.local`; `callGemini` returned null for every email and fell through to the keyword fallback |
+| The AI parser had never run | Every Gemini call was authenticated with a `?key=` query parameter. AI Studio now issues auth keys (the `AQ.` prefix), which are only accepted in the `x-goog-api-key` header, so every call failed and fell through to the keyword parser |
 | 100 of 101 saved rows were junk | `SELECT company, COUNT(*)` → `Unknown` ×100, `email` ×1 |
 | Those rows weren't job mail at all | Notes field held subjects like *"You shared some Google Account data with Kickbacks.ai"*, *"add keerti singh"*, *"Only 1 day left! Lock in your Challenge 4 submission"* |
 | Outlook could never connect | `AUTH_MICROSOFT_ID` empty → `AADSTS900144: request body must contain client_id` |
@@ -30,6 +30,12 @@ The evidence, not opinions:
 
 The common thread: **every failure was silent.** The app looked like it was
 working. It had 101 applications on screen. None of them were real.
+
+The Gemini one is the sharpest example. A key was present and looked correct,
+so any check of the form "is the key set?" passed. The calls were failing on
+authentication and the pipeline swallowed it, because `callGemini` returned
+`null` both when there was no key and when the API said no. The code now
+records whether the AI actually returned anything and says so on the scan.
 
 That is the single most important thing to fix in a product like this, because
 the user's trust in the number on the dashboard is the product.
@@ -123,7 +129,21 @@ already live in their own calendar.
 
 The pipeline is architecturally sound: the provider layer, parser, validation,
 deduplication and persistence are all separated and tested. What it has never
-had is a working Gemini key, so it has never been tried at full strength.
+had is a working call to Gemini, so it has never been tried at full strength.
 
-Add the key, reconnect Google, clear the 100 junk rows, and run a scan. That's
-the first time this app will actually have been run as designed.
+Reconnect Google, clear the junk rows, and run a scan. That's the first time
+this app will actually have been run as designed.
+
+## A note on diagnosis
+
+Two of the findings above were initially wrong, and both were wrong the same
+way: a check that looked conclusive but wasn't.
+
+The first read `.env.local` with a shell loop that silently drops the final
+line of a file with no trailing newline — which is where `GEMINI_API_KEY`
+happened to sit. The second assumed the `AQ.` key prefix was malformed because
+it didn't match the older `AIza` shape, when in fact `AQ.` is the current
+format and `AIza` is the one being retired.
+
+Worth recording, because it's the same failure mode as the bugs themselves:
+a signal that looks definite, isn't, and nothing forces the check.
