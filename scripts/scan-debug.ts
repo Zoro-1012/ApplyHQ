@@ -211,7 +211,21 @@ async function main() {
 }
 
 main().catch(async (error) => {
-  console.error("\nScan failed:", error instanceof Error ? error.message : error)
+  const message = error instanceof Error ? error.message : String(error)
+
+  // invalid_grant on its own tells the user nothing actionable.
+  if (message.includes("invalid_grant") || message.includes("Token has been expired")) {
+    console.error(`\nScan failed: the stored Google token is no longer valid.`)
+    console.error(`\nThe refresh token was revoked or has expired, so Gmail cannot be read.`)
+    console.error(`Fix it by reconnecting:`)
+    console.error(`  1. npm run dev`)
+    console.error(`  2. open http://localhost:3000/settings`)
+    console.error(`  3. click "Reconnect Google" and approve Gmail access`)
+    console.error(`  4. run this scan again\n`)
+  } else {
+    console.error("\nScan failed:", message, "\n")
+  }
+
   await prisma.$disconnect()
   process.exit(1)
 })

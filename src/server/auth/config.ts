@@ -46,6 +46,43 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     signIn: "/auth/signin",
   },
   callbacks: {
+    /**
+     * Writes the freshly issued tokens back onto the Account row.
+     *
+     * PrismaAdapter only stores tokens through `linkAccount`, which runs the
+     * first time an account is connected. Signing in again with an account
+     * that is already linked leaves the old row untouched — so once a refresh
+     * token was revoked, "Reconnect" appeared to succeed while the dead token
+     * stayed in the database and every import kept failing with invalid_grant.
+     */
+    async signIn({ account }) {
+      if (!account?.provider || !account.providerAccountId) return true
+
+      try {
+        await prisma.account.updateMany({
+          where: {
+            provider: account.provider,
+            providerAccountId: account.providerAccountId,
+          },
+          data: {
+            access_token: account.access_token,
+            expires_at: account.expires_at,
+            scope: account.scope,
+            token_type: account.token_type,
+            id_token: account.id_token,
+            // Google only returns a refresh token when consent is re-prompted.
+            // Never overwrite a working one with undefined.
+            ...(account.refresh_token ? { refresh_token: account.refresh_token } : {}),
+          },
+        })
+      } catch (error) {
+        // A failure here must not block sign-in; the import will report the
+        // stale connection on its own.
+        console.error("[auth] could not refresh stored account tokens", error)
+      }
+
+      return true
+    },
     async session({ session, user }) {
       if (session.user) {
         session.user.id = user.id
