@@ -6,7 +6,7 @@ import { fetchOutlookMessages } from "@server/integrations/outlook/service"
 import type { OutlookEmail } from "@server/integrations/outlook/types"
 import { parseWithGemini } from "./ai/gemini"
 import { aiActuallyRan, describeParserFailure, resetParserRun } from "./ai/runtime"
-import { IMPORT_STATUS, PARSER_CONCURRENCY } from "./constants"
+import { IMPORT_STATUS, PARSER_CONCURRENCY, SCAN_MESSAGE_LIMIT } from "./constants"
 import { isoDateToDate } from "@shared/dates"
 import type {
   CombinedImportPreview,
@@ -257,11 +257,14 @@ export class ImportService {
       select: { access_token: true, refresh_token: true, expires_at: true },
     })
 
-    const messages = await fetchGmailMessages({
-      accessToken: account?.access_token ?? "",
-      refreshToken: account?.refresh_token,
-      expiresAt: account?.expires_at ? account.expires_at * 1_000 : null,
-    })
+    const messages = await fetchGmailMessages(
+      {
+        accessToken: account?.access_token ?? "",
+        refreshToken: account?.refresh_token,
+        expiresAt: account?.expires_at ? account.expires_at * 1_000 : null,
+      },
+      { limit: SCAN_MESSAGE_LIMIT },
+    )
 
     return messages.map((message) => toEmailMessage(message, "gmail"))
   }

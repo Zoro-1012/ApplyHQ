@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "tsc -p tests/tsconfig.json && node .test-build/tests/index.js",
+    "scan:debug": "tsc -p scripts/tsconfig.json && node .script-build/scripts/scan-debug.js",
     "postinstall": "prisma generate"
   },
   "dependencies": {

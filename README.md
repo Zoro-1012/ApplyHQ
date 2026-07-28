@@ -55,11 +55,28 @@ tokens.
 ## Commands
 
 ```bash
-npm run dev     # development server
-npm run build   # production build
-npm test        # unit tests for the parsing, validation and reminder logic
-npm run lint    # eslint
+npm run dev         # development server
+npm run build       # production build
+npm test            # unit tests for the parsing, validation and reminder logic
+npm run lint        # eslint
+npm run scan:debug  # dry-run a real mailbox scan and explain every decision
 ```
+
+### Diagnosing a scan
+
+`npm run scan:debug` reads real mail, runs the real parser and **writes nothing
+to the database**. It prints, per email, whether an application was found and —
+when it wasn't — why.
+
+```bash
+npm run scan:debug                    # 50 job-related messages
+npm run scan:debug -- --limit=100     # go deeper
+npm run scan:debug -- --limit=50 --all  # ignore the job filter, scan recent mail
+```
+
+It writes `scan-report.md` (git-ignored) with a row per message. Use it to tell
+apart the two reasons a scan finds little: the parser missed something, or the
+mail genuinely never contained a company and role.
 
 ## Layout
 

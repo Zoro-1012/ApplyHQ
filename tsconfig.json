@@ -33,5 +33,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "tests", ".test-build"]
+  "exclude": ["node_modules", "tests", "scripts", ".test-build", ".script-build"]
 }

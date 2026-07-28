@@ -628,34 +628,73 @@ function logParseOutcome(email: EmailMessage, result: { candidate: ParsedApplica
   }
 }
 
-export async function parseWithGemini(email: EmailMessage): Promise<ParsedApplication | null> {
-  const detailedPrompt = buildPrompt(DETAILED_PROMPT, email)
-  const detailedPayload = await callGemini(detailedPrompt)
+/** Which route produced the result, or which route failed last. */
+export type ParseStage = "detailed" | "simplified" | "heuristic" | "discarded"
+
+export type ParseOutcome = {
+  candidate: ParsedApplication | null
+  stage: ParseStage
+  reason: string
+  /** True when Gemini returned something, false when the fallback ran. */
+  usedAi: boolean
+}
+
+/**
+ * Parses an email and explains the decision.
+ *
+ * Callers that only need the result use `parseWithGemini`. The diagnostic
+ * script uses this so a scan can be audited email by email instead of
+ * inferring from a count.
+ */
+export async function parseEmailWithDiagnostics(email: EmailMessage): Promise<ParseOutcome> {
+  const detailedPayload = await callGemini(buildPrompt(DETAILED_PROMPT, email))
   const detailedCandidate = buildCandidate(email, detailedPayload ?? {})
 
   if (detailedCandidate) {
     logParseOutcome(email, { candidate: detailedCandidate, classification: normalizeClassification(detailedPayload?.classification ?? null), reason: "accepted" }, "detailed")
-    return detailedCandidate
+    return { candidate: detailedCandidate, stage: "detailed", reason: "accepted", usedAi: true }
   }
 
-  const simplifiedPrompt = buildPrompt(SIMPLIFIED_PROMPT, email)
-  const simplifiedPayload = await callGemini(simplifiedPrompt)
+  const simplifiedPayload = await callGemini(buildPrompt(SIMPLIFIED_PROMPT, email))
   const simplifiedCandidate = buildCandidate(email, simplifiedPayload ?? {})
 
   if (simplifiedCandidate) {
     logParseOutcome(email, { candidate: simplifiedCandidate, classification: normalizeClassification(simplifiedPayload?.classification ?? null), reason: "accepted-after-simplified-retry" }, "simplified")
-    return simplifiedCandidate
+    return {
+      candidate: simplifiedCandidate,
+      stage: "simplified",
+      reason: "accepted after simplified retry",
+      usedAi: true,
+    }
   }
 
   const heuristicCandidate = buildHeuristicCandidate(email)
   if (heuristicCandidate) {
     logParseOutcome(email, { candidate: heuristicCandidate, classification: normalizeClassification(null), reason: "accepted-with-heuristic-fallback" }, "heuristic")
-    return heuristicCandidate
+    return {
+      candidate: heuristicCandidate,
+      stage: "heuristic",
+      reason: "accepted by keyword fallback",
+      usedAi: false,
+    }
   }
 
-  const reason = detailedPayload?.classification ? "weak-confidence-or-missing-fields" : "non-job-or-unparseable"
+  // Separating these matters: "the AI said this isn't a job email" and "the AI
+  // never answered" look identical in the result but mean opposite things.
+  const aiAnswered = detailedPayload !== null || simplifiedPayload !== null
+  const reason = !aiAnswered
+    ? "no AI response, and no keyword match"
+    : detailedPayload?.classification
+      ? "AI classified it but company/role were missing or confidence was too low"
+      : "AI judged it not job-related"
+
   logParseOutcome(email, { candidate: null, classification: null, reason }, "discarded")
-  return null
+  return { candidate: null, stage: "discarded", reason, usedAi: aiAnswered }
+}
+
+export async function parseWithGemini(email: EmailMessage): Promise<ParsedApplication | null> {
+  const { candidate } = await parseEmailWithDiagnostics(email)
+  return candidate
 }
 
 export default parseWithGemini

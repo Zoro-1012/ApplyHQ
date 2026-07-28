@@ -46,3 +46,7 @@ prisma/*.db-journal
 
 # test build output
 .test-build
+
+# script build output and local scan reports
+.script-build
+scan-report.md
